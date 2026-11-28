@@ -20,6 +20,7 @@ AudioConvert copies all readable metadata and embedded album art when converting
 - Drag files or folders from the file manager onto the main panel to add them; the drop area highlights while files are hovering over it.
 - Format, quality levels, effects and output choices are saved between runs in `~/.config/audioconvert/settings.json` (or `%APPDATA%/AudioConvert/settings.json` on Windows).
 - The interface uses the bundled Inter font — the same face as Tag:Rename — and opens at 936×861, matching the measured default window. The window remains resizable.
+- A sun/moon button in the top-right switches between dark and light themes; the choice is saved with the other settings.
 - One worker per logical CPU core.
 - Nautilus right-click integration.
 

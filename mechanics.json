@@ -475,6 +475,12 @@
       "group": "controls",
       "value": "936x861, matching the window measured on the desktop; resizable afterwards",
       "source": "request text"
+    },
+    {
+      "name": "dark/light theme toggle",
+      "group": "controls",
+      "value": "sun/moon button in the top-right switches egui dark and light visuals and is saved in settings.json",
+      "source": "request text"
     }
   ]
 }

@@ -120,7 +120,8 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 - Audio files accepted: mp3, flac, wav, ogg, opus, m4a, m4b, aac, wma, aif, aiff, ape, wv, mpc, spx.
 - Drag and drop: `raw.dropped_files` from egui feeds the same `add_paths` routine as the pickers. winit 0.30 has no Wayland implementation of `DroppedFile`, so on Linux the X11 backend is forced when `DISPLAY` is present (XWayland under Hyprland works). Pure Wayland sessions keep the Wayland backend and use the pickers.
 - Window and font: 936×861 default inner size, reapplied on the first frames because XWayland can resize the window just after it is mapped; it stays resizable afterwards. Inter Regular and SemiBold are bundled and installed as the proportional/monospace face.
-- Settings: every field of `Options` plus output-directory text, tag-from-file-name and the MP3 Advanced panel state are written to `settings.json` in the user config directory and restored on the next launch.
+- Settings: every field of `Options` plus output-directory text, tag-from-file-name, the MP3 Advanced panel state and the dark/light choice are written to `settings.json` in the user config directory and restored on the next launch.
+- Theme: the sun/moon button in the top-right applies `egui::Visuals::dark()` or `egui::Visuals::light()` immediately; dark is the default when the setting is missing.
 
 ## Command line (used by the file manager menu)
 

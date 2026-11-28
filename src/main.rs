@@ -149,6 +149,14 @@ fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
 }
 
+fn apply_theme(ctx: &egui::Context, dark_mode: bool) {
+    ctx.set_visuals(if dark_mode {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
+}
+
 fn config_file(name: &str) -> Option<PathBuf> {
     if cfg!(test) {
         return Some(std::env::temp_dir().join(format!("audioconvert_test_{}_{}", name, std::process::id())));
@@ -176,12 +184,18 @@ fn config_file(name: &str) -> Option<PathBuf> {
 
 // Everything the user can change in the UI is kept here so a restart comes
 // back with the same format, quality levels, effects and output options.
+fn default_dark_mode() -> bool {
+    true
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
     opts: Options,
     tag_pattern_on: bool,
     out_dir_text: String,
     show_mp3_advanced: bool,
+    #[serde(default = "default_dark_mode")]
+    dark_mode: bool,
 }
 
 impl Default for Settings {
@@ -191,6 +205,7 @@ impl Default for Settings {
             tag_pattern_on: false,
             out_dir_text: String::new(),
             show_mp3_advanced: false,
+            dark_mode: default_dark_mode(),
         }
     }
 }
@@ -276,6 +291,7 @@ struct App {
     selected: BTreeSet<usize>,
     opts: Options,
     tag_pattern_on: bool,
+    dark_mode: bool,
     out_dir_text: String,
     log: Vec<String>,
     running: bool,
@@ -313,6 +329,7 @@ impl App {
             selected: BTreeSet::new(),
             opts,
             tag_pattern_on: settings.tag_pattern_on,
+            dark_mode: settings.dark_mode,
             out_dir_text: settings.out_dir_text,
             log: vec!["Ready. Add files or folders, or drop them here.".into()],
             running: false,
@@ -689,6 +706,12 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.heading("AudioConvert");
                 ui.label(RichText::new("batch audio converter").color(Color32::GRAY));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme_button(ui, self.dark_mode).clicked() {
+                        self.dark_mode = !self.dark_mode;
+                        apply_theme(ctx, self.dark_mode);
+                    }
+                });
             });
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
@@ -1154,6 +1177,7 @@ impl eframe::App for App {
             tag_pattern_on: self.tag_pattern_on,
             out_dir_text: self.out_dir_text.clone(),
             show_mp3_advanced: self.show_mp3_advanced,
+            dark_mode: self.dark_mode,
         };
         if let Ok(text) = serde_json::to_string(&current) {
             if text != self.saved_settings {
@@ -1162,6 +1186,19 @@ impl eframe::App for App {
             }
         }
     }
+}
+
+fn theme_button(ui: &mut egui::Ui, dark_mode: bool) -> egui::Response {
+    let (icon, tooltip) = if dark_mode {
+        ("☀", "Switch to light theme")
+    } else {
+        ("☾", "Switch to dark theme")
+    };
+    ui.add(
+        egui::Button::new(RichText::new(icon).size(18.0))
+            .min_size(egui::vec2(28.0, 24.0)),
+    )
+    .on_hover_text(tooltip)
 }
 
 fn mode_panel(ui: &mut egui::Ui, fmt: &engine::Format, setting: &mut (usize, i32)) {
@@ -1286,7 +1323,9 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(App::new(files, format, shot, edit_tags)))
+            let app = App::new(files, format, shot, edit_tags);
+            apply_theme(&cc.egui_ctx, app.dark_mode);
+            Ok(Box::new(app))
         }),
     )
 }
@@ -1327,6 +1366,7 @@ mod tests {
         settings.opts.fade_in = 2.5;
         settings.out_dir_text = "/tmp/ac-out".into();
         settings.tag_pattern_on = true;
+        settings.dark_mode = false;
         settings.opts.tag_pattern = Some("{artist} - {title}".into());
         settings.save_to(&path);
 
@@ -1339,7 +1379,16 @@ mod tests {
         assert_eq!(loaded.opts.out_dir, Some(PathBuf::from("/tmp/ac-out")));
         assert!(loaded.tag_pattern_on);
         assert_eq!(loaded.opts.tag_pattern.as_deref(), Some("{artist} - {title}"));
+        assert!(!loaded.dark_mode);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn missing_theme_setting_defaults_to_dark() {
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value.as_object_mut().unwrap().remove("dark_mode");
+        let settings: Settings = serde_json::from_value(value).unwrap();
+        assert!(settings.dark_mode);
     }
 
     #[test]
