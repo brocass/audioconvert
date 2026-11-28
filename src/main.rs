@@ -5,11 +5,14 @@ use eframe::egui;
 use egui::{Color32, RichText};
 use engine::{Event, Info, Options, FORMATS, SAMPLE_RATES};
 use std::collections::BTreeSet;
-use tags::Cover;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll, Waker};
+use tags::Cover;
 
 #[derive(Clone)]
 enum Status {
@@ -30,11 +33,35 @@ const STANDARD_TAGS: &[(&str, &str)] = &[
     ("title", "Title"),
     ("album", "Album"),
     ("track", "Track"),
+    ("tracknumber", "Track"),
     ("date", "Year"),
     ("genre", "Genre"),
     ("disc", "Disc"),
+    ("discnumber", "Disc"),
     ("album_artist", "Album Artist"),
     ("composer", "Composer"),
+];
+
+// FLAC/Ogg use uppercase Vorbis comment names; show the same friendly labels
+// that the ID3-style MP3 keys get in the tag editor.
+const EXTRA_TAG_LABELS: &[(&str, &str)] = &[
+    ("MUSICBRAINZ_ALBUMID", "MusicBrainz Album Id"),
+    ("MUSICBRAINZ_TRACKID", "MusicBrainz Track Id"),
+    ("MUSICBRAINZ_RELEASETRACKID", "MusicBrainz Release Track Id"),
+    ("MUSICBRAINZ_RELEASEGROUPID", "MusicBrainz Release Group Id"),
+    ("MUSICBRAINZ_ARTISTID", "MusicBrainz Artist Id"),
+    ("MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz Album Artist Id"),
+    ("MUSICBRAINZ_ALBUMTYPE", "MusicBrainz Album Type"),
+    ("MUSICBRAINZ_ALBUMSTATUS", "MusicBrainz Album Status"),
+    ("MUSICBRAINZ_RELEASECOUNTRY", "MusicBrainz Album Release Country"),
+    ("MUSICBRAINZ_WORKID", "MusicBrainz Work Id"),
+    ("REPLAYGAIN_TRACK_GAIN", "ReplayGain Track Gain"),
+    ("REPLAYGAIN_TRACK_PEAK", "ReplayGain Track Peak"),
+    ("REPLAYGAIN_ALBUM_GAIN", "ReplayGain Album Gain"),
+    ("REPLAYGAIN_ALBUM_PEAK", "ReplayGain Album Peak"),
+    ("ORIGINALDATE", "Original Date"),
+    ("ORIGINALYEAR", "Original Year"),
+    ("CATALOGNUMBER", "Catalog Number"),
 ];
 
 #[derive(Clone)]
@@ -55,10 +82,21 @@ struct TagEditor {
     message: String,
 }
 
+fn tag_key_eq(a: &str, b: &str) -> bool {
+    let normalize = |s: &str| {
+        s.bytes()
+            .filter(|b| b.is_ascii_alphanumeric())
+            .map(|b| b.to_ascii_lowercase())
+            .collect::<Vec<u8>>()
+    };
+    normalize(a) == normalize(b)
+}
+
 fn label_for(key: &str) -> String {
     STANDARD_TAGS
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .chain(EXTRA_TAG_LABELS.iter())
+        .find(|(k, _)| tag_key_eq(k, key))
         .map(|(_, label)| label.to_string())
         .unwrap_or_else(|| key.to_string())
 }
@@ -77,6 +115,14 @@ enum Action {
     Info(Vec<usize>),
     Remove(Vec<usize>),
 }
+
+enum PickerResult {
+    Files(Option<Vec<PathBuf>>),
+    AddFolder(Option<PathBuf>),
+    OutDir(Option<PathBuf>),
+}
+
+type PickerFuture = Pin<Box<dyn Future<Output = PickerResult>>>;
 
 struct App {
     tracks: Vec<Track>,
@@ -98,6 +144,7 @@ struct App {
     pending_start: bool,
     pending_tags: bool,
     show_mp3_advanced: bool,
+    picker: Option<PickerFuture>,
 }
 
 impl App {
@@ -129,6 +176,7 @@ impl App {
             pending_start: false,
             pending_tags: edit_tags,
             show_mp3_advanced: false,
+            picker: None,
         };
         app.add_paths(files);
         if convert_now && !app.tracks.is_empty() {
@@ -333,18 +381,58 @@ impl App {
         }
     }
 
+    // Dialogs are polled from the egui loop instead of blocking it. A blocking
+    // pick_folder() makes the window stop replying while the portal/file manager
+    // is open, which is reported as "Application Not Responding".
     fn file_picker(&mut self) {
-        if let Some(files) = rfd::FileDialog::new()
-            .add_filter("Audio", engine::AUDIO_EXTS)
-            .pick_files()
-        {
-            self.add_paths(files);
+        if self.picker.is_some() {
+            return;
         }
+        let extensions: Vec<String> = engine::AUDIO_EXTS.iter().map(|e| e.to_string()).collect();
+        self.picker = Some(Box::pin(async move {
+            let handles = rfd::AsyncFileDialog::new()
+                .add_filter("Audio", &extensions)
+                .pick_files()
+                .await;
+            PickerResult::Files(handles.map(|hs| hs.into_iter().map(|h| h.path().to_path_buf()).collect()))
+        }));
     }
 
     fn folder_picker(&mut self) {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-            self.add_paths(vec![dir]);
+        if self.picker.is_some() {
+            return;
+        }
+        self.picker = Some(Box::pin(async {
+            let handle = rfd::AsyncFileDialog::new().pick_folder().await;
+            PickerResult::AddFolder(handle.map(|h| h.path().to_path_buf()))
+        }));
+    }
+
+    fn out_dir_picker(&mut self) {
+        if self.picker.is_some() {
+            return;
+        }
+        self.picker = Some(Box::pin(async {
+            let handle = rfd::AsyncFileDialog::new().pick_folder().await;
+            PickerResult::OutDir(handle.map(|h| h.path().to_path_buf()))
+        }));
+    }
+
+    fn poll_picker(&mut self, ctx: &egui::Context) {
+        let Some(mut picker) = self.picker.take() else { return };
+        let waker = Waker::noop();
+        let mut task_ctx = TaskContext::from_waker(waker);
+        match picker.as_mut().poll(&mut task_ctx) {
+            Poll::Ready(result) => match result {
+                PickerResult::Files(Some(files)) => self.add_paths(files),
+                PickerResult::AddFolder(Some(dir)) => self.add_paths(vec![dir]),
+                PickerResult::OutDir(Some(dir)) => self.out_dir_text = dir.to_string_lossy().to_string(),
+                _ => {}
+            },
+            Poll::Pending => {
+                self.picker = Some(picker);
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -390,6 +478,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.screenshot_step(ctx);
         self.poll();
+        self.poll_picker(ctx);
         if self.running {
             ctx.request_repaint();
         }
@@ -541,9 +630,7 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.out_dir_text).hint_text("Same folder as source").desired_width(170.0));
                     if ui.button("Browse…").clicked() {
-                        if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                            self.out_dir_text = d.to_string_lossy().to_string();
-                        }
+                        self.out_dir_picker();
                     }
                 });
                 ui.checkbox(&mut self.opts.overwrite, "Overwrite existing files");
@@ -996,4 +1083,18 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |_cc| Ok(Box::new(App::new(files, format, shot, edit_tags)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_vorbis_keys_get_friendly_labels() {
+        assert_eq!(label_for("MUSICBRAINZ_ALBUMTYPE"), "MusicBrainz Album Type");
+        assert_eq!(label_for("MUSICBRAINZ_ALBUMID"), "MusicBrainz Album Id");
+        assert_eq!(label_for("ALBUMARTIST"), "Album Artist");
+        assert_eq!(label_for("TRACKNUMBER"), "Track");
+        assert_eq!(label_for("Custom Field"), "Custom Field");
+    }
 }

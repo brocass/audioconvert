@@ -1519,6 +1519,8 @@ mod tests {
         assert_eq!(vorbis_key("MusicBrainz Album Id"), "MUSICBRAINZ_ALBUMID");
         assert_eq!(vorbis_key("MusicBrainz Track Id"), "MUSICBRAINZ_TRACKID");
         assert_eq!(vorbis_key("MusicBrainz Release Track Id"), "MUSICBRAINZ_RELEASETRACKID");
+        assert_eq!(vorbis_key("MusicBrainz Album Type"), "MUSICBRAINZ_ALBUMTYPE");
+        assert_eq!(vorbis_key("musicbrainz album type"), "MUSICBRAINZ_ALBUMTYPE");
         assert_eq!(vorbis_key("musicbrainz_albumid"), "MUSICBRAINZ_ALBUMID");
         assert_eq!(vorbis_key("album_artist"), "ALBUMARTIST");
         assert_eq!(vorbis_key("Original Year"), "ORIGINALYEAR");
