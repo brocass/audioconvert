@@ -86,6 +86,8 @@ echo "Cross-compiling audioconvert.exe"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$windows_cc"
 export CC_x86_64_pc_windows_gnu="$windows_cc"
 export CXX_x86_64_pc_windows_gnu="$windows_cxx"
+mingw_kernel32="$("$windows_cc" -print-file-name=libkernel32.a)"
+mingw_lib_dir="$(cd "$(dirname "$mingw_kernel32")" && pwd)"
 # GNU ld can leave some MinGW auto-import IAT slots outside their import
 # descriptor, which makes Windows jump into the hint/name table before main().
 # Auto-import emits the slots; fix-pe-autoimport.py adds the matching names.
@@ -95,7 +97,7 @@ export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--enable-auto-import"
 app_exe="$target/x86_64-pc-windows-gnu/release/audioconvert.exe"
 [[ -f "$app_exe" ]] || { echo "ERROR: cross-compiled binary not found: $app_exe" >&2; exit 1; }
 echo "Repairing Windows import table"
-python3 "$root/integration/fix-pe-autoimport.py" "$app_exe"
+MINGW_LIB_DIR="$mingw_lib_dir" python3 "$root/integration/fix-pe-autoimport.py" "$app_exe"
 
 rm -rf "$work" "$zip"
 mkdir -p "$payload/licenses" "$work/extract"

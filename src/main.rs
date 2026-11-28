@@ -1315,6 +1315,48 @@ fn main() -> eframe::Result<()> {
         viewport,
         ..Default::default()
     };
+    #[cfg(target_os = "windows")]
+    {
+        // WGPU uses Direct3D 12 on Windows, including its software fallback,
+        // while eframe's default OpenGL backend can be missing in VMs.
+        options.renderer = eframe::Renderer::Wgpu;
+        options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(
+            eframe::egui_wgpu::WgpuSetupCreateNew {
+                power_preference: eframe::wgpu::PowerPreference::LowPower,
+                native_adapter_selector: Some(Arc::new(
+                    |adapters: &[eframe::wgpu::Adapter],
+                     surface: Option<&eframe::wgpu::Surface<'_>>|
+                     -> Result<eframe::wgpu::Adapter, String> {
+                        let supports = |adapter: &eframe::wgpu::Adapter| {
+                            surface
+                                .map(|s| adapter.is_surface_supported(s))
+                                .unwrap_or(true)
+                        };
+                        let rank = |adapter: &eframe::wgpu::Adapter| {
+                            match adapter.get_info().device_type {
+                                eframe::wgpu::DeviceType::DiscreteGpu => 0,
+                                eframe::wgpu::DeviceType::IntegratedGpu => 1,
+                                eframe::wgpu::DeviceType::VirtualGpu => 2,
+                                eframe::wgpu::DeviceType::Cpu => 3,
+                                eframe::wgpu::DeviceType::Other => 4,
+                            }
+                        };
+                        adapters
+                            .iter()
+                            .filter(|adapter| supports(adapter))
+                            .min_by_key(|adapter| rank(adapter))
+                            .cloned()
+                            .ok_or_else(|| "no wgpu adapter supports the surface".to_owned())
+                    },
+                )),
+                ..Default::default()
+            },
+        );
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        options.renderer = eframe::Renderer::Glow;
+    }
     #[cfg(target_os = "macos")]
     if screenshot_mode {
         options.event_loop_builder = Some(Box::new(|builder| {

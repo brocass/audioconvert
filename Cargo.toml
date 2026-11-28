@@ -16,5 +16,11 @@ winit = "0.30"
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = "0.30"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+# eframe's default OpenGL backend is unavailable in some VMs; use WGPU/D3D12
+# there, including the Microsoft Basic Render Driver software fallback.
+eframe = { version = "0.31", features = ["wgpu"] }
+wgpu = { version = "24", features = ["dx12"] }
+
 [profile.release]
 opt-level = 3
