@@ -1,0 +1,370 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "output formats in Convert to",
+      "group": "formats",
+      "value": 12,
+      "unit": "formats",
+      "source": "component list, MP3 (LAME).dll at offset 54932939 and the other format components"
+    },
+    {
+      "name": "Monkey's Audio and Musepack",
+      "group": "formats",
+      "value": "not built",
+      "source": "components Monkeys Audio.dll offset 54934452 and Musepack.dll offset 54934595; no encoder in ffmpeg"
+    },
+    {
+      "name": "batch cores per track",
+      "group": "batch",
+      "value": 1,
+      "unit": "core per track",
+      "source": "component Multi-CPU Force.dll at offset 54937660; request text"
+    },
+    {
+      "name": "M4A default bit rate",
+      "group": "encoding",
+      "value": 256,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "bit rate minimum",
+      "group": "encoding",
+      "value": 32,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "bit rate maximum",
+      "group": "encoding",
+      "value": 320,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "FLAC lossless encoding levels",
+      "group": "encoding",
+      "value": "0 to 8",
+      "unit": "level",
+      "source": "request text (Level 0 fastest, Level 8 highest)"
+    },
+    {
+      "name": "FLAC default level",
+      "group": "encoding",
+      "value": 5,
+      "unit": "level",
+      "source": "request text (Level 5 recommended)"
+    },
+    {
+      "name": "MP3 VBR quality range",
+      "group": "encoding",
+      "value": "V9 to V0",
+      "source": "request text (VBR); LAME quality scale, V0 highest"
+    },
+    {
+      "name": "MP3 VBR default",
+      "group": "encoding",
+      "value": "V2",
+      "estimated": true
+    },
+    {
+      "name": "MP3 VBR average kbps per step",
+      "group": "encoding",
+      "value": "V0 245, V1 225, V2 190, V3 175, V4 165, V5 130, V6 115, V7 100, V8 85, V9 65",
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "MP3 CBR and ABR bit rate steps",
+      "group": "encoding",
+      "value": "32 to 320",
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "MP3 CBR and ABR default",
+      "group": "encoding",
+      "value": 192,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "MP3 Free Format steps",
+      "group": "encoding",
+      "value": "8 to 320",
+      "unit": "kbps",
+      "note": "approximated as constant bit rate in this version",
+      "estimated": true
+    },
+    {
+      "name": "M4B VBR quality steps",
+      "group": "encoding",
+      "value": "0.5 to 2.0",
+      "unit": "quality",
+      "estimated": true
+    },
+    {
+      "name": "M4B VBR default",
+      "group": "encoding",
+      "value": 1.0,
+      "unit": "quality",
+      "estimated": true
+    },
+    {
+      "name": "M4B CBR bit rate steps",
+      "group": "encoding",
+      "value": "32 to 320",
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "M4B CBR default",
+      "group": "encoding",
+      "value": 64,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "WavPack lossless compression levels",
+      "group": "encoding",
+      "value": "0 to 8",
+      "unit": "level",
+      "estimated": true
+    },
+    {
+      "name": "WavPack lossless default",
+      "group": "encoding",
+      "value": 1,
+      "unit": "level",
+      "estimated": true
+    },
+    {
+      "name": "WavPack lossy modes",
+      "group": "encoding",
+      "value": "not built",
+      "source": "no lossy WavPack encoder in the ffmpeg build used here"
+    },
+    {
+      "name": "Ogg Vorbis VBR quality range",
+      "group": "encoding",
+      "value": "-1 to 10",
+      "unit": "quality",
+      "source": "encoder option range (libvorbis)"
+    },
+    {
+      "name": "Ogg Vorbis VBR default",
+      "group": "encoding",
+      "value": 5,
+      "unit": "quality",
+      "estimated": true
+    },
+    {
+      "name": "Ogg Vorbis CBR and ABR steps",
+      "group": "encoding",
+      "value": "64 to 320",
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "Ogg Vorbis CBR and ABR default",
+      "group": "encoding",
+      "value": 160,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "Opus bit rate steps",
+      "group": "encoding",
+      "value": "32 to 320",
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "Opus default",
+      "group": "encoding",
+      "value": 128,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "Opus ABR",
+      "group": "encoding",
+      "value": "constrained variable rate",
+      "note": "closest available in libopus",
+      "estimated": true
+    },
+    {
+      "name": "WMA Voice 9 steps",
+      "group": "encoding",
+      "value": "24 to 64",
+      "unit": "kbps",
+      "note": "approximated with WMA 9.2",
+      "estimated": true
+    },
+    {
+      "name": "WMA 9.2 bit rate steps",
+      "group": "encoding",
+      "value": "64 to 256",
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "WMA 9.2 default",
+      "group": "encoding",
+      "value": 128,
+      "unit": "kbps",
+      "estimated": true
+    },
+    {
+      "name": "WMA 9.2 Lossless and 10 Professional",
+      "group": "encoding",
+      "value": "not built",
+      "source": "no encoder in the ffmpeg build used here"
+    },
+    {
+      "name": "speed minimum",
+      "group": "effects",
+      "value": 0.25,
+      "unit": "x",
+      "source": "component Speed Up, Slow Down.dll at offset 54940490; range estimated"
+    },
+    {
+      "name": "speed maximum",
+      "group": "effects",
+      "value": 4.0,
+      "unit": "x",
+      "source": "component Speed Up, Slow Down.dll at offset 54940490; range estimated"
+    },
+    {
+      "name": "normalize loudness target",
+      "group": "effects",
+      "value": -16,
+      "unit": "LUFS",
+      "estimated": true
+    },
+    {
+      "name": "normalize true peak",
+      "group": "effects",
+      "value": -1.5,
+      "unit": "dB",
+      "estimated": true
+    },
+    {
+      "name": "normalize loudness range",
+      "group": "effects",
+      "value": 11,
+      "unit": "LU",
+      "estimated": true
+    },
+    {
+      "name": "fade maximum",
+      "group": "effects",
+      "value": 30,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "speex sample rate",
+      "group": "formats",
+      "value": 16000,
+      "unit": "Hz",
+      "estimated": true
+    },
+    {
+      "name": "speex channels",
+      "group": "formats",
+      "value": 1,
+      "unit": "channel",
+      "estimated": true
+    },
+    {
+      "name": "tag from file name default pattern",
+      "group": "tags",
+      "value": "{track} - {artist} - {title}",
+      "source": "component [Tag From Filename].dll at offset 54942506; default estimated",
+      "estimated": true
+    },
+    {
+      "name": "ID tag standard rows",
+      "group": "tags",
+      "value": 9,
+      "unit": "rows",
+      "source": "person's screenshot attachments/picture-1.png (Artist, Title, Album, Track, Year, Genre, Disc, Album Artist, Composer)",
+      "estimated": true
+    },
+    {
+      "name": "ID tags shown",
+      "group": "tags",
+      "value": "all tags in the file",
+      "source": "person's request and screenshot; M4A tag block read directly from the file"
+    },
+    {
+      "name": "ID tag technical fields hidden",
+      "group": "tags",
+      "value": "major_brand, minor_version, compatible_brands, creation_time, encoder, handler_name, language",
+      "estimated": true
+    },
+    {
+      "name": "album art panel",
+      "group": "tags",
+      "value": "size px, size KB, JPEG or PNG, View, remove, Add From File",
+      "source": "person's screenshot attachments/picture-1.png"
+    },
+    {
+      "name": "tag decompilation",
+      "group": "tags",
+      "value": "not reachable this turn",
+      "note": "the craft-anything analysis tools were not in the session; the tag rules come from the sample file and the screenshot"
+    },
+    {
+      "name": "delete output on error",
+      "group": "files",
+      "value": true,
+      "estimated": true
+    },
+    {
+      "name": "overwrite existing files",
+      "group": "files",
+      "value": false,
+      "estimated": true
+    },
+    {
+      "name": "playlist file name",
+      "group": "files",
+      "value": "playlist.m3u8",
+      "source": "component Playlist Writer.dll at offset 54937880; name estimated"
+    },
+    {
+      "name": "Edit ID Tags in right-click menu",
+      "group": "controls",
+      "value": true,
+      "source": "component Menu-IDTag.png at offset 54941207 and request text"
+    },
+    {
+      "name": "Convert to in right-click menu",
+      "group": "controls",
+      "value": true,
+      "source": "component Menu-Convert.png at offset 54941161 and request text"
+    },
+    {
+      "name": "album art copied with conversions",
+      "group": "tags",
+      "value": true,
+      "source": "request text (\"copy all metadata ... including album art\"); carried by ffmpeg attached picture for MP3, M4A, M4B, ALAC, WMA, AIFF; Xiph metaflac PICTURE block for FLAC; picture tag for Ogg, Opus, Speex; ID3 chunk for WAV; APE tag for WavPack"
+    },
+    {
+      "name": "metadata copied with conversions",
+      "group": "tags",
+      "value": "all tags and chapters",
+      "source": "request text; ffprobe lists the tags read from each source file"
+    },
+    {
+      "name": "WavPack encode route",
+      "group": "encoding",
+      "value": "decode to 16/24-bit WAV, then encode",
+      "estimated": true,
+      "note": "direct encode from MP3 fails in this ffmpeg build"
+    }
+  ]
+}

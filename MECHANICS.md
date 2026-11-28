@@ -1,0 +1,121 @@
+# AudioConvert: mechanics sheet
+
+Source program: /run/user/1000/doc/VO0GZHnWa_W2CSN85GWTUw/dBPowerAmp.exe (32-bit Windows, stripped, MSVC).
+
+## What was checked, and how
+
+- The program's embedded component list was read with `strings` (ASCII and UTF-16) and byte offsets were recorded with `grep -b`. Those offsets are the sources below.
+- The program's embedded pictures were extracted and viewed for style. Nothing from them is copied into the app.
+- **Not done:** decompilation (Ghidra function listing and pseudocode). The craft-anything analysis tools (core, native, formats) are not reachable in the sessions so far, and no Ghidra is installed on this machine. No function addresses are given beyond the component offsets above. Values that would come from code are marked `estimated`.
+- Partial check (raw PE scan, `objdump` and Python, not a decompiler): the component names "Multi-CPU" (VA 0x386843c) and "Tag From" (VA 0x38693dc) exist as ASCII strings in the data section. No direct 32-bit address references to them were found in the code section, so the functions that use them were not located. The mode labels "Level 5" and "Lossless Encoding" are not in the binary as text.
+- Shell checks in this session: `ffmpeg` 9.0.2 and `ffprobe` were run on test files to decide which formats can carry album art and tags.
+
+## Output formats ("Convert to" list)
+
+The program ships one encoder/decoder component per format. Those present in the component list, with their file offsets:
+
+| Format in app | Component in program | Offset | Status here |
+|---|---|---|---|
+| MP3 (LAME) | MP3 (LAME).dll | 54932939 | built (LAME via ffmpeg libmp3lame) |
+| WAV | Wave.dll | (listed) | built (PCM 16/24) |
+| FLAC | FLAC.dll | 54933895 | built |
+| AIFF | Aiff.dll | 54934298 | built |
+| M4A (AAC) | m4a.dll / M4A FDK (AAC).dll | 54934374 / 54939279 | built (ffmpeg aac) |
+| M4B (audio book) | M4B (Audio Book).dll | (listed) | built (AAC, ipod muxer) |
+| Apple Lossless (ALAC) | Apple Lossless.dll | 54934499 | built |
+| WavPack | WavPack.dll | 54940148 | built |
+| Ogg Vorbis | Ogg Vorbis.dll | 54934637 | built (libvorbis) |
+| Opus | Opus.dll | 54934681 | built (libopus) |
+| Windows Media Audio 10 | Windows Media Audio 10.dll | 54939995 | built as 9.2 and Voice 9 (wmav2); 9.2 Lossless and 10 Professional not built |
+| Speex | Speex.dll | 54942921 | built (libspeex, 16 kHz mono) |
+| Monkey's Audio (APE) | Monkeys Audio.dll | 54934452 | listed, not built (no encoder in ffmpeg) |
+| Musepack (MPC) | Musepack.dll | 54934595 | listed, not built (no encoder in ffmpeg) |
+
+Estimated: the set of formats shown in the right-click "Convert to" submenu is the set above. The program's own menu was not inspected.
+
+## Encoder modes and sliders
+
+Each format with modes has a mode list (the request's own names) and a slider. The slider steps run from lower to higher; each step shows its value and what it equals. Values are in `mechanics.json`. The program's own text for these labels was not found in its plain strings, so the names come from the request.
+
+| Format | Modes (dropdown) | Slider / dropdown range | Built as |
+|---|---|---|---|
+| FLAC | Lossless Encoding | Level 0 (fastest) to Level 8 (Highest), default Level 5 (recommended) | flac -0 to -8 (Xiph reference encoder) |
+| MP3 | VBR, CBR, ABR, Free Format | VBR V9 to V0 (step values shown as average kbps); CBR/ABR 32 to 320 kbps; Free Format 8 to 320 kbps | libmp3lame -q:a / -b:a / -abr 1 |
+| M4B | VBR, CBR | VBR quality 0.5 to 2.0; CBR 32 to 320 kbps | aac -q:a / -b:a |
+| WavPack | Lossless, Lossy, Lossless & Lossy (correction file) | Lossless compression level 0 to 8; lossy modes shown but not built | wavpack -compression_level |
+| Ogg Vorbis | VBR, CBR, ABR | VBR quality -1 to 10; CBR/ABR 64 to 320 kbps | libvorbis -q:a / -b:a with min/max rate / -b:a |
+| Opus | VBR, CBR, ABR | 32 to 320 kbps | libopus -vbr 1 / 0 / 2 (ABR is closest as constrained VBR) |
+| Windows Media Audio 10 | Voice 9, 9.2 Lossless, 9.2, 10 Professional | Voice 9 24 to 64 kbps; 9.2 64 to 256 kbps; Lossless and Professional not built | wmav2 -b:a |
+
+- Free Format: approximated as constant bit rate; LAME's true free format is not reachable through ffmpeg. estimated.
+- Voice 9 is approximated with the 9.2 encoder. estimated.
+- The modes that are not built show their slider greyed out and report "not in this version" when converting.
+- Per-step kbps for VBR (MP3) and quality-to-kbps (Ogg Vorbis) are estimated averages, not measured.
+
+## Multi-core batch processing
+
+- "1 core per track" (person's request). Source: component "Multi-CPU Force.dll" at offset 54937660 (estimated: behaviour matches the request, not confirmed in code).
+- Implementation: one worker per logical core; each worker takes one track and runs ffmpeg with `-threads 1`. estimated.
+- Cancel: stops new tracks; tracks already converting finish. estimated.
+
+## Right-click menu
+
+- In-app: "Convert to" submenu (all formats above) and "Edit ID Tags", plus "Audio info" and "Remove from list".
+- File manager (Nautilus): a menu extension adds "Convert to" and "Edit ID Tags" to audio files. Source: components "Menu-Convert.png" (offset 54941161) and "Menu-IDTag.png" (offset 54941207), and dMCExplorerCommand.dll (the program's own shell-menu component).
+
+## ID tags
+
+- Editor layout: standard rows first (Artist, Title, Album, Track, Year, Genre, Disc, Album Artist, Composer), then every other tag the file holds, in its own name (for example MusicBrainz ids, REPLAYGAIN values, publisher, MEDIA). Each row has an x to remove it. Add adds a custom row, Clear empties the tags. Source of the layout: the person's screenshot (attachments/picture-1.png). Estimated: the standard row list.
+- Album art panel: size in pixels, size in KB and format (JPEG or PNG), a View button, an x to remove, and Add From File. Search Internet and "..." are shown greyed out ("Not in this version"). Estimated: their purpose.
+- Technical fields are never shown or copied: major brand, minor version, compatible brands, creation time, encoder, handler name, language. Estimated from the file's own fields.
+- Reading: M4A and M4B tags are read straight from the file's tag block (every item, including freeform ones). Other formats are read through ffprobe. Source: the person's sample file, Nearly [2026] / 01 - Bullion - Very Few Inspirations.m4a (29 tags and a 1200 x 1200 JPEG).
+- Writing: only changed rows are written, to every selected file; removed rows are removed; OK saves, Cancel discards. Writing keeps the audio unchanged.
+- Writing per format: M4A/M4B/Apple Lossless rewrite the tag block directly (the ffmpeg MP4 muxer drops every tag outside its fixed list). WAV uses ID3 frames, WavPack uses APE items, FLAC uses Xiph `metaflac` to write canonical Vorbis comments and the PICTURE block without remuxing, and the other formats use ffmpeg's tag writer (ID3 for MP3/AIFF, Vorbis comments for Ogg/Opus/Speex, ASF for WMA).
+- Verified by the app's tests: the sample M4A keeps all 21 tags and its art after an edit, and converts to MP3 with every tag and the art; a test MP3 converts to all 12 formats keeping art and title and artist.
+
+## Album art and metadata on conversion (person's request)
+
+- All text tags of the source file are copied (format and audio-stream tags, normalised names). Chapters are copied for the M4B output. Tag-from-name values are written on top. estimated: how the source program keeps tags is not read from its code.
+- Album art (the first picture in the source) is copied into every output format, carried by the format that supports it:
+  - MP3, FLAC, M4A, M4B, Apple Lossless, WMA, AIFF: attached picture stream.
+  - Ogg Vorbis, Opus, Speex: picture block tag (base64 FLAC picture block).
+  - WAV: ID3v2.4 chunk with text frames and the picture.
+  - WavPack: APEv2 tag with the text items and "Cover Art (front)".
+- Edit ID Tags on WAV and WavPack rewrites the file's tag block and keeps the picture. Other formats use the ffmpeg tag writer, which keeps the picture and chapters.
+- Verified by the app's own test (`cargo test`): a sample MP3 with a cover and tags was converted to all 12 available formats, and each output still had the cover and the title and artist. WAV and WavPack were also edited and kept the cover.
+- WavPack encoding: a direct MP3-to-WavPack encode fails in the ffmpeg build used here, so the app decodes to a 16 or 24-bit WAV first, then encodes. estimated.
+
+## Tag from file name
+
+- Pattern placeholders {track}, {artist}, {title}, {album}, {year}, {genre}. Default pattern "{track} - {artist} - {title}". Source: "[Tag From Filename].dll" at offset 54942506 (estimated: default pattern).
+
+## Effects and audio settings
+
+| Setting | Value | Source |
+|---|---|---|
+| Default bit rate | 256 kbps | estimated |
+| Bit rate range | 32 to 320 kbps | estimated |
+| Sample rates | Keep, 8000 to 96000 Hz | estimated |
+| Channels | Keep, Mono, Stereo | estimated |
+| Bit depth | Keep, 16, 24 | estimated |
+| Fade in / fade out | 0 to 30 s | estimated |
+| Trim | start 0 to 600 s, end 0 (off) to 3600 s | estimated |
+| Speed | 0.25 to 4.0 (tempo, pitch kept) | "Speed Up, Slow Down.dll" offset 54940490; range estimated |
+| Volume normalize | loudness target -16 LUFS, true peak -1.5 dB, loudness range 11 | estimated |
+| Reverse | on/off | "Reverse.dll" offset 54938478 |
+
+## Output and files
+
+- Output folder: same folder as the source, or a chosen folder. estimated.
+- Overwrite existing files: off by default. Without it, a new name "(2)", "(3)" is used. estimated.
+- Delete source after conversion: off by default. "Delete Source File.dll" offset 54935994.
+- Delete output on error: on by default. Source: "Delete Destination File on Error.dll" (listed in component list). estimated default.
+- Playlist: writes "playlist.m3u8" next to the converted files. Source: "Playlist Writer.dll" offset 54937880; file name estimated.
+- Audio files accepted: mp3, flac, wav, ogg, opus, m4a, m4b, aac, wma, aif, aiff, ape, wv, mpc, spx.
+
+## Command line (used by the file manager menu)
+
+- `audioconvert [files…]` opens with the files loaded.
+- `--convert <format>` converts the files at once.
+- `--edit-tags` opens the tag editor for the first file.
+- `--screenshot <file.png>` draws about 120 frames, saves the window, and exits.
