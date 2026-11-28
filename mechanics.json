@@ -4,15 +4,29 @@
     {
       "name": "output formats in Convert to",
       "group": "formats",
-      "value": 12,
+      "value": 13,
       "unit": "formats",
       "source": "component list, MP3 (LAME).dll at offset 54932939 and the other format components"
     },
     {
-      "name": "Monkey's Audio and Musepack",
+      "name": "Monkey's Audio (APE)",
       "group": "formats",
       "value": "not built",
-      "source": "components Monkeys Audio.dll offset 54934452 and Musepack.dll offset 54934595; no encoder in ffmpeg"
+      "source": "component Monkeys Audio.dll at offset 54934452; no Linux command-line encoder available"
+    },
+    {
+      "name": "Musepack encoder",
+      "group": "encoding",
+      "value": "reference mpcenc CLI",
+      "source": "component Musepack.dll at offset 54934595"
+    },
+    {
+      "name": "Musepack quality steps",
+      "group": "encoding",
+      "value": "0 to 10",
+      "unit": "quality",
+      "source": "mpcenc --quality scale; default 5 (standard)",
+      "estimated": true
     },
     {
       "name": "batch cores per track",
@@ -20,6 +34,18 @@
       "value": 1,
       "unit": "core per track",
       "source": "component Multi-CPU Force.dll at offset 54937660; request text"
+    },
+    {
+      "name": "audio encoder route",
+      "group": "encoding",
+      "value": "native/reference CLI where available; ffmpeg only for decoding, WAV, AIFF, ALAC and WMA",
+      "source": "dBpoweramp component list and matching Linux CLI tools"
+    },
+    {
+      "name": "M4A and M4B AAC encoder",
+      "group": "encoding",
+      "value": "Fraunhofer FDK via fdkaac",
+      "source": "component M4A FDK (AAC).dll at offset 54939279"
     },
     {
       "name": "M4A default bit rate",
@@ -115,7 +141,8 @@
       "group": "encoding",
       "value": "0.5 to 2.0",
       "unit": "quality",
-      "estimated": true
+      "estimated": true,
+      "source": "request text; mapped to FDK AAC VBR modes 3/4/5"
     },
     {
       "name": "M4B VBR default",
@@ -139,6 +166,18 @@
       "estimated": true
     },
     {
+      "name": "WavPack encoder",
+      "group": "encoding",
+      "value": "reference wavpack CLI",
+      "source": "component WavPack.dll at offset 54940148"
+    },
+    {
+      "name": "WavPack hybrid correction file",
+      "group": "encoding",
+      "value": "writes .wvc beside .wv",
+      "source": "reference wavpack CLI -c"
+    },
+    {
       "name": "WavPack lossless compression levels",
       "group": "encoding",
       "value": "0 to 8",
@@ -155,8 +194,14 @@
     {
       "name": "WavPack lossy modes",
       "group": "encoding",
-      "value": "not built",
-      "source": "no lossy WavPack encoder in the ffmpeg build used here"
+      "value": "2.0 to 5.0 bits/sample",
+      "source": "reference wavpack CLI (-b)"
+    },
+    {
+      "name": "Ogg Vorbis encoder",
+      "group": "encoding",
+      "value": "Xiph oggenc / libvorbis",
+      "source": "component Ogg Vorbis.dll at offset 54934637"
     },
     {
       "name": "Ogg Vorbis VBR quality range",
@@ -187,6 +232,12 @@
       "estimated": true
     },
     {
+      "name": "Opus encoder",
+      "group": "encoding",
+      "value": "Xiph opusenc / libopus",
+      "source": "component Opus.dll at offset 54934681"
+    },
+    {
       "name": "Opus bit rate steps",
       "group": "encoding",
       "value": "32 to 320",
@@ -204,8 +255,13 @@
       "name": "Opus ABR",
       "group": "encoding",
       "value": "constrained variable rate",
-      "note": "closest available in libopus",
-      "estimated": true
+      "note": "opusenc --cvbr (constrained variable bit rate)"
+    },
+    {
+      "name": "WMA encoder on Linux",
+      "group": "encoding",
+      "value": "ffmpeg wmav2",
+      "note": "no Microsoft encoder is available on Linux"
     },
     {
       "name": "WMA Voice 9 steps",
@@ -223,6 +279,12 @@
       "estimated": true
     },
     {
+      "name": "Speex encoder",
+      "group": "encoding",
+      "value": "reference speexenc (16 kHz mono)",
+      "source": "component Speex.dll at offset 54942921"
+    },
+    {
       "name": "WMA 9.2 default",
       "group": "encoding",
       "value": 128,
@@ -233,7 +295,7 @@
       "name": "WMA 9.2 Lossless and 10 Professional",
       "group": "encoding",
       "value": "not built",
-      "source": "no encoder in the ffmpeg build used here"
+      "source": "no Microsoft encoder on Linux"
     },
     {
       "name": "speed minimum",
@@ -364,7 +426,7 @@
       "name": "album art copied with conversions",
       "group": "tags",
       "value": true,
-      "source": "request text (\"copy all metadata ... including album art\"); carried by ffmpeg attached picture for MP3, M4A, M4B, ALAC, WMA, AIFF; Xiph metaflac PICTURE block for FLAC; picture tag for Ogg, Opus, Speex; ID3 chunk for WAV; APE tag for WavPack"
+      "source": "request text (\"copy all metadata ... including album art\"); carried by ffmpeg attached picture for MP3, M4A, M4B, ALAC, WMA, AIFF; Xiph metaflac PICTURE block for FLAC; picture tag for Ogg, Opus, Speex; ID3 chunk for WAV; APE tag for WavPack and Musepack"
     },
     {
       "name": "metadata copied with conversions",
@@ -375,9 +437,14 @@
     {
       "name": "WavPack encode route",
       "group": "encoding",
-      "value": "decode to 16/24-bit WAV, then encode",
-      "estimated": true,
-      "note": "direct encode from MP3 fails in this ffmpeg build"
+      "value": "decode to 16/24-bit WAV, then reference wavpack CLI",
+      "note": "required because the reference CLI takes PCM input"
+    },
+    {
+      "name": "Musepack encode route",
+      "group": "encoding",
+      "value": "decode to 16/24-bit WAV, then reference mpcenc CLI",
+      "note": "required because the reference CLI takes PCM input"
     }
   ]
 }

@@ -20,16 +20,16 @@ The program ships one encoder/decoder component per format. Those present in the
 | WAV | Wave.dll | (listed) | built (PCM 16/24) |
 | FLAC | FLAC.dll | 54933895 | built |
 | AIFF | Aiff.dll | 54934298 | built |
-| M4A (AAC) | m4a.dll / M4A FDK (AAC).dll | 54934374 / 54939279 | built (ffmpeg aac) |
-| M4B (audio book) | M4B (Audio Book).dll | (listed) | built (AAC, ipod muxer) |
-| Apple Lossless (ALAC) | Apple Lossless.dll | 54934499 | built |
-| WavPack | WavPack.dll | 54940148 | built |
-| Ogg Vorbis | Ogg Vorbis.dll | 54934637 | built (libvorbis) |
-| Opus | Opus.dll | 54934681 | built (libopus) |
-| Windows Media Audio 10 | Windows Media Audio 10.dll | 54939995 | built as 9.2 and Voice 9 (wmav2); 9.2 Lossless and 10 Professional not built |
-| Speex | Speex.dll | 54942921 | built (libspeex, 16 kHz mono) |
-| Monkey's Audio (APE) | Monkeys Audio.dll | 54934452 | listed, not built (no encoder in ffmpeg) |
-| Musepack (MPC) | Musepack.dll | 54934595 | listed, not built (no encoder in ffmpeg) |
+| M4A (AAC) | m4a.dll / M4A FDK (AAC).dll | 54934374 / 54939279 | built (Fraunhofer FDK via `fdkaac`) |
+| M4B (audio book) | M4B (Audio Book).dll | (listed) | built (Fraunhofer FDK via `fdkaac`, M4B container) |
+| Apple Lossless (ALAC) | Apple Lossless.dll | 54934499 | built (ffmpeg ALAC, the Apple reference implementation) |
+| WavPack | WavPack.dll | 54940148 | built (reference `wavpack` CLI, all three modes) |
+| Ogg Vorbis | Ogg Vorbis.dll | 54934637 | built (Xiph `oggenc` / libvorbis) |
+| Opus | Opus.dll | 54934681 | built (Xiph `opusenc` / libopus) |
+| Windows Media Audio 10 | Windows Media Audio 10.dll | 54939995 | built as 9.2 and Voice 9 (ffmpeg `wmav2`); 9.2 Lossless and 10 Professional not built (no Microsoft encoder on Linux) |
+| Speex | Speex.dll | 54942921 | built (reference `speexenc`, 16 kHz mono) |
+| Monkey's Audio (APE) | Monkeys Audio.dll | 54934452 | listed, not built (no Linux command-line encoder available) |
+| Musepack (MPC) | Musepack.dll | 54934595 | built (reference `mpcenc` CLI) |
 
 Estimated: the set of formats shown in the right-click "Convert to" submenu is the set above. The program's own menu was not inspected.
 
@@ -41,10 +41,11 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 |---|---|---|---|
 | FLAC | Lossless Encoding | Level 0 (fastest) to Level 8 (Highest), default Level 5 (recommended) | flac -0 to -8 (Xiph reference encoder) |
 | MP3 | VBR, CBR, ABR, Free Format | VBR V9 to V0 (step values shown as average kbps); CBR/ABR 32 to 320 kbps; Free Format 8 to 320 kbps; Advanced `-q` 0 to 9 (default 3) | standalone LAME `-V` / `-b` / `--abr` / `--freeformat`, all with `-q` |
-| M4B | VBR, CBR | VBR quality 0.5 to 2.0; CBR 32 to 320 kbps | aac -q:a / -b:a |
-| WavPack | Lossless, Lossy, Lossless & Lossy (correction file) | Lossless compression level 0 to 8; lossy modes shown but not built | wavpack -compression_level |
-| Ogg Vorbis | VBR, CBR, ABR | VBR quality -1 to 10; CBR/ABR 64 to 320 kbps | libvorbis -q:a / -b:a with min/max rate / -b:a |
-| Opus | VBR, CBR, ABR | 32 to 320 kbps | libopus -vbr 1 / 0 / 2 (ABR is closest as constrained VBR) |
+| M4B | VBR, CBR | VBR quality 0.5 to 2.0; CBR 32 to 320 kbps | `fdkaac -m 3/4/5` for VBR, `-b` for CBR (FDK) |
+| WavPack | Lossless, Lossy, Lossless & Lossy (correction file) | Lossless compression level 0 to 8; Lossy/Hybrid 2.0 to 5.0 bits/sample | `wavpack -f/-g/-h/-hh/-x1..-x5` for lossless; `-b` and `-c` for lossy/hybrid |
+| Ogg Vorbis | VBR, CBR, ABR | VBR quality -1 to 10; CBR/ABR 64 to 320 kbps | `oggenc -q` / `--managed -b` / `-b` (Xiph) |
+| Opus | VBR, CBR, ABR | 32 to 320 kbps | `opusenc --vbr` / `--hard-cbr` / `--cvbr` (Xiph) |
+| Musepack (MPC) | Quality | quality 0 to 10, default 5 (standard) | `mpcenc --quality` (reference CLI) |
 | Windows Media Audio 10 | Voice 9, 9.2 Lossless, 9.2, 10 Professional | Voice 9 24 to 64 kbps; 9.2 64 to 256 kbps; Lossless and Professional not built | wmav2 -b:a |
 
 - Free Format: LAME's native `--freeformat`; ffprobe cannot read free format streams, so the test decodes them with `lame --decode` instead. estimated: playback support in other players.
@@ -52,11 +53,15 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 - Voice 9 is approximated with the 9.2 encoder. estimated.
 - The modes that are not built show their slider greyed out and report "not in this version" when converting.
 - Per-step kbps for VBR (MP3) and quality-to-kbps (Ogg Vorbis) are estimated averages, not measured.
+- Encoder route: ffmpeg is used only to decode and apply audio effects to a temporary WAV. MP3, FLAC, M4A, M4B, WavPack, Ogg Vorbis, Opus, Speex and Musepack are then written by their own native/reference CLI; ffmpeg is left only for WAV, AIFF, ALAC and WMA.
+- If a native encoder is missing, the error names that tool; there is no silent ffmpeg fallback for formats with a native route.
+- WavPack Lossy uses the reference `-b` bits/sample setting. Lossless & Lossy adds `-c` and writes a `.wvc` correction file beside the `.wv` file.
+- M4B FDK VBR quality 0.5-2.0 is mapped to FDK VBR effort modes 3/4/5; the FDK library has no dBpoweramp-style numeric quality value. estimated.
 
 ## Multi-core batch processing
 
 - "1 core per track" (person's request). Source: component "Multi-CPU Force.dll" at offset 54937660 (estimated: behaviour matches the request, not confirmed in code).
-- Implementation: one worker per logical core; each worker takes one track and runs ffmpeg with `-threads 1`. estimated.
+- Implementation: one worker per logical core; each worker takes one track, decodes with ffmpeg `-threads 1`, and runs the selected native encoder single-threaded. estimated.
 - Cancel: stops new tracks; tracks already converting finish. estimated.
 
 ## Right-click menu
@@ -71,8 +76,8 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 - Technical fields are never shown or copied: major brand, minor version, compatible brands, creation time, encoder, handler name, language. Estimated from the file's own fields.
 - Reading: M4A and M4B tags are read straight from the file's tag block (every item, including freeform ones). Other formats are read through ffprobe. Source: the person's sample file, Nearly [2026] / 01 - Bullion - Very Few Inspirations.m4a (29 tags and a 1200 x 1200 JPEG).
 - Writing: only changed rows are written, to every selected file; removed rows are removed; OK saves, Cancel discards. Writing keeps the audio unchanged.
-- Writing per format: M4A/M4B/Apple Lossless rewrite the tag block directly (the ffmpeg MP4 muxer drops every tag outside its fixed list). MP3 uses a direct ID3v2.3 writer so free format streams are not remuxed; WAV uses ID3 frames, WavPack uses APE items, FLAC uses Xiph `metaflac` to write canonical Vorbis comments and the PICTURE block without remuxing, and the other formats use ffmpeg's tag writer (ID3 for AIFF, Vorbis comments for Ogg/Opus/Speex, ASF for WMA).
-- Verified by the app's tests: the sample M4A keeps all 21 tags and its art after an edit, and converts to MP3 with every tag and the art; a test MP3 converts to all 12 formats keeping art and title and artist.
+- Writing per format: M4A/M4B/Apple Lossless rewrite the tag block directly (the ffmpeg MP4 muxer drops every tag outside its fixed list). MP3 uses a direct ID3v2.4 writer so free format streams are not remuxed; WAV uses ID3 frames, WavPack and Musepack use APE items, FLAC uses Xiph `metaflac` to write canonical Vorbis comments and the PICTURE block without remuxing. On conversion, Ogg Vorbis, Opus and Speex comments and pictures are written by `oggenc`, `opusenc` and `speexenc`; editing an existing Ogg/Opus/Speex file still uses ffmpeg's tag writer (Vorbis comments), as do AIFF (ID3) and WMA (ASF).
+- Verified by the app's tests: the sample M4A keeps all 21 tags and its art after an edit, and converts to MP3 with every tag and the art; a test MP3 converts to all 13 formats keeping art and title and artist.
 
 ## Album art and metadata on conversion (person's request)
 
@@ -81,10 +86,10 @@ Each format with modes has a mode list (the request's own names) and a slider. T
   - MP3, FLAC, M4A, M4B, Apple Lossless, WMA, AIFF: attached picture stream.
   - Ogg Vorbis, Opus, Speex: picture block tag (base64 FLAC picture block).
   - WAV: ID3v2.4 chunk with text frames and the picture.
-  - WavPack: APEv2 tag with the text items and "Cover Art (front)".
-- Edit ID Tags on WAV and WavPack rewrites the file's tag block and keeps the picture. Other formats use the ffmpeg tag writer, which keeps the picture and chapters.
-- Verified by the app's own test (`cargo test`): a sample MP3 with a cover and tags was converted to all 12 available formats, and each output still had the cover and the title and artist. WAV and WavPack were also edited and kept the cover.
-- WavPack encoding: a direct MP3-to-WavPack encode fails in the ffmpeg build used here, so the app decodes to a 16 or 24-bit WAV first, then encodes. estimated.
+  - WavPack and Musepack: APEv2 tag with the text items and "Cover Art (front)".
+- Edit ID Tags on WAV, WavPack and Musepack rewrites the file's tag block and keeps the picture. Other formats use the ffmpeg tag writer, which keeps the picture and chapters.
+- Verified by the app's own test (`cargo test`): a sample MP3 with a cover and tags was converted to all 13 available formats, and each output still had the cover and the title and artist. WAV and WavPack were also edited and kept the cover.
+- WavPack encoding: the reference CLI takes PCM rather than compressed input, so the app decodes to a 16 or 24-bit WAV first, then runs `wavpack`. Hybrid mode also writes the `.wvc` correction file.
 
 ## Tag from file name
 

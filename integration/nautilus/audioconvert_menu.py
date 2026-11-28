@@ -24,6 +24,7 @@ FORMAT_LABELS = [
     "Opus",
     "Windows Media Audio",
     "Speex",
+    "Musepack (MPC)",
 ]
 
 

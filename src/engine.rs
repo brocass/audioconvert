@@ -28,6 +28,7 @@ pub enum Enc {
     Wav,
     Aiff,
     WavPack,
+    Mpc,
     None,
 }
 
@@ -54,6 +55,7 @@ const WMA_KBPS: &[i32] = &[64, 96, 128, 160, 192, 256];
 const FLAC_LEVELS: &[i32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8];
 const WAVPACK_LEVELS: &[i32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8];
 const LOSSY_BPS: &[i32] = &[20, 25, 30, 35, 40, 45, 50];
+const MPC_QUALITIES: &[i32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const NONE: &[i32] = &[0];
 
 const MP3_MODES: &[Mode] = &[
@@ -68,8 +70,8 @@ const M4B_MODES: &[Mode] = &[
 ];
 const WAVPACK_MODES: &[Mode] = &[
     Mode { name: "Lossless", steps: WAVPACK_LEVELS, default: 1, dropdown: false, available: true, lower: "Faster, bigger file", higher: "Slower, smaller file", note: "" },
-    Mode { name: "Lossy", steps: LOSSY_BPS, default: 30, dropdown: false, available: false, lower: "Smaller file", higher: "Bigger file", note: "Lossy WavPack is not in this version." },
-    Mode { name: "Lossless & Lossy (correction file)", steps: LOSSY_BPS, default: 30, dropdown: false, available: false, lower: "Smaller file", higher: "Bigger file", note: "Correction-file WavPack is not in this version." },
+    Mode { name: "Lossy", steps: LOSSY_BPS, default: 30, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
+    Mode { name: "Lossless & Lossy (correction file)", steps: LOSSY_BPS, default: 30, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Writes a .wvc correction file beside the .wv file." },
 ];
 const OGG_MODES: &[Mode] = &[
     Mode { name: "Variable Bit Rate (VBR)", steps: &[-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], default: 5, dropdown: false, available: true, lower: "Smaller file, lower quality", higher: "Bigger file, higher quality", note: "" },
@@ -89,6 +91,9 @@ const WMA_MODES: &[Mode] = &[
 ];
 const FLAC_MODES: &[Mode] = &[
     Mode { name: "Lossless Encoding", steps: FLAC_LEVELS, default: 5, dropdown: true, available: true, lower: "Level 0 (fastest)", higher: "Level 8 (Highest)", note: "" },
+];
+const MPC_MODES: &[Mode] = &[
+    Mode { name: "Quality", steps: MPC_QUALITIES, default: 5, dropdown: false, available: true, lower: "Smaller file, lower quality", higher: "Bigger file, higher quality", note: "" },
 ];
 
 pub struct Format {
@@ -114,7 +119,7 @@ pub const FORMATS: &[Format] = &[
     Format { label: "Windows Media Audio 10", ext: "wma", enc: Enc::Wma, available: true, lossy: true, modes: WMA_MODES },
     Format { label: "Speex", ext: "spx", enc: Enc::Speex, available: true, lossy: true, modes: &[] },
     Format { label: "Monkey's Audio (APE)", ext: "ape", enc: Enc::None, available: false, lossy: false, modes: &[] },
-    Format { label: "Musepack (MPC)", ext: "mpc", enc: Enc::None, available: false, lossy: true, modes: &[] },
+    Format { label: "Musepack (MPC)", ext: "mpc", enc: Enc::Mpc, available: true, lossy: true, modes: MPC_MODES },
 ];
 
 pub fn step_text(fmt: &Format, mode: usize, v: i32) -> String {
@@ -130,6 +135,18 @@ pub fn step_text(fmt: &Format, mode: usize, v: i32) -> String {
         (Enc::M4b, _) => format!("{} kbps", v),
         (Enc::WavPack, 0) => format!("Compression level {}", v),
         (Enc::WavPack, _) => format!("{:.1} bits per sample", v as f32 / 10.0),
+        (Enc::Mpc, _) => {
+            let profile = match v {
+                3 => "thumb",
+                4 => "radio",
+                5 => "standard",
+                6 => "extreme",
+                7 => "insane",
+                8 => "braindead",
+                _ => "custom",
+            };
+            format!("Quality {} ({})", v, profile)
+        }
         (Enc::Ogg, 0) => {
             let idx = (v + 1) as usize;
             format!("Quality {}, about {} kbps average", v, VORBIS_KBPS[idx])
@@ -480,6 +497,7 @@ pub fn write_all(path: &Path, tags: &[(String, String)], cover: Option<&Cover>) 
         }
         "wav" => embed_tags(path, Enc::Wav, tags, cover),
         "wv" => embed_tags(path, Enc::WavPack, tags, cover),
+        "mpc" => embed_tags(path, Enc::Mpc, tags, cover),
         "flac" => metaflac_write(path, tags, cover),
         "mp3" => {
             let bytes = fs::read(path).map_err(|e| e.to_string())?;
@@ -727,6 +745,207 @@ fn last_line(bytes: &[u8]) -> String {
     last_line_or(bytes, "ffmpeg failed")
 }
 
+// dBpoweramp exposes nine WavPack compression levels. The reference CLI does
+// not take a numeric level, so map them to its own quality presets.
+fn wavpack_level_args(level: i32) -> Vec<String> {
+    let flag = match level {
+        0 => "-f",
+        1 => "-g",
+        2 => "-h",
+        3 => "-hh",
+        4 => "-x1",
+        5 => "-x2",
+        6 => "-x3",
+        7 => "-x4",
+        8 => "-x5",
+        _ => "-g",
+    };
+    vec![flag.to_string()]
+}
+
+// FDK AAC has five VBR effort modes rather than dBpoweramp's 0.5-2.0 quality
+// numbers. Keep the dBpoweramp steps but use the reference FDK encoder.
+fn fdkaac_vbr_mode(quality: i32) -> &'static str {
+    if quality <= 7 {
+        "3"
+    } else if quality <= 14 {
+        "4"
+    } else {
+        "5"
+    }
+}
+
+fn uses_native_encoder(enc: Enc) -> bool {
+    matches!(enc, Enc::Mp3 | Enc::Flac | Enc::Aac | Enc::M4b | Enc::Ogg | Enc::Opus | Enc::Speex | Enc::WavPack | Enc::Mpc)
+}
+
+fn native_encoder_args(
+    fmt: &Format,
+    mode: usize,
+    value: i32,
+    opts: &Options,
+    tags: &[(String, String)],
+    cover: Option<&Cover>,
+    cover_path: Option<&Path>,
+    stage: &Path,
+    tmp: &Path,
+) -> Option<(&'static str, Vec<String>)> {
+    let source = stage.to_string_lossy().to_string();
+    let target = tmp.to_string_lossy().to_string();
+    match fmt.enc {
+        Enc::Flac => Some((
+            "flac",
+            vec!["-s".into(), "-f".into(), format!("-{}", value), "-o".into(), target, source],
+        )),
+        Enc::Mp3 => {
+            let mut la = vec![
+                "--silent".to_string(),
+                "-q".to_string(),
+                opts.mp3_quality.clamp(0, 9).to_string(),
+            ];
+            match mode {
+                0 => {
+                    la.push("-V".into());
+                    la.push(value.to_string());
+                }
+                1 => {
+                    la.push("-b".into());
+                    la.push(value.to_string());
+                }
+                2 => {
+                    la.push("--abr".into());
+                    la.push(value.to_string());
+                }
+                3 => {
+                    la.push("--freeformat".into());
+                    la.push("-b".into());
+                    la.push(value.to_string());
+                }
+                _ => {}
+            }
+            la.push(source);
+            la.push(target);
+            Some(("lame", la))
+        }
+        Enc::Aac | Enc::M4b => {
+            let mut fa = vec!["-S".to_string(), "--no-timestamp".to_string()];
+            if fmt.enc == Enc::M4b && mode == 0 {
+                fa.push("-m".into());
+                fa.push(fdkaac_vbr_mode(value).into());
+            } else {
+                let kbps = if fmt.enc == Enc::Aac { opts.bitrate_kbps } else { value.max(0) as u32 };
+                fa.push("-b".into());
+                fa.push((kbps * 1000).to_string());
+                fa.push("-m".into());
+                fa.push("0".into());
+            }
+            fa.push("-o".into());
+            fa.push(target);
+            fa.push(source);
+            Some(("fdkaac", fa))
+        }
+        Enc::Ogg => {
+            let mut oa = vec!["-Q".to_string(), "-o".into(), target];
+            match mode {
+                0 => {
+                    oa.push("-q".into());
+                    oa.push(value.to_string());
+                }
+                1 => {
+                    oa.push("--managed".into());
+                    oa.push("-b".into());
+                    oa.push(value.to_string());
+                }
+                _ => {
+                    oa.push("-b".into());
+                    oa.push(value.to_string());
+                }
+            }
+            for (key, val) in tags {
+                if !val.trim().is_empty() {
+                    oa.push("-c".into());
+                    oa.push(format!("{}={}", key, val));
+                }
+            }
+            if let Some(c) = cover {
+                oa.push("-c".into());
+                oa.push(format!("METADATA_BLOCK_PICTURE={}", base64(&picture_block(c))));
+            }
+            oa.push(source);
+            Some(("oggenc", oa))
+        }
+        Enc::Opus => {
+            let mode_flag = match mode {
+                1 => "--hard-cbr",
+                2 => "--cvbr",
+                _ => "--vbr",
+            };
+            let mut oa = vec![
+                "--quiet".to_string(),
+                mode_flag.into(),
+                "--bitrate".into(),
+                value.to_string(),
+            ];
+            for (key, val) in tags {
+                if !val.trim().is_empty() {
+                    oa.push("--comment".into());
+                    oa.push(format!("{}={}", key, val));
+                }
+            }
+            if let (Some(c), Some(path)) = (cover, cover_path) {
+                oa.push("--picture".into());
+                oa.push(format!("3|{}|||{}", c.mime, path.to_string_lossy()));
+            }
+            oa.push(source);
+            oa.push(target);
+            Some(("opusenc", oa))
+        }
+        Enc::Speex => {
+            let mut sa = vec!["--narrowband".to_string(), "--quality".into(), "8".into()];
+            for (key, val) in tags {
+                if !val.trim().is_empty() {
+                    sa.push("--comment".into());
+                    sa.push(format!("{}={}", key, val));
+                }
+            }
+            if let Some(c) = cover {
+                sa.push("--comment".into());
+                sa.push(format!("METADATA_BLOCK_PICTURE={}", base64(&picture_block(c))));
+            }
+            sa.push(source);
+            sa.push(target);
+            Some(("speexenc", sa))
+        }
+        Enc::WavPack => {
+            let mut wa = vec!["-q".to_string(), "--no-threads".to_string()];
+            if mode == 0 {
+                wa.extend(wavpack_level_args(value));
+            } else {
+                wa.push(format!("-b{:.1}", value as f32 / 10.0));
+                if mode == 2 {
+                    wa.push("-c".into());
+                }
+            }
+            wa.push("-o".into());
+            wa.push(target);
+            wa.push(source);
+            Some(("wavpack", wa))
+        }
+        Enc::Mpc => Some((
+            "mpcenc",
+            vec![
+                "--silent".to_string(),
+                "--overwrite".to_string(),
+                "--quality".into(),
+                format!("{:.1}", value as f32),
+                source,
+                target,
+            ],
+        )),
+        _ => None,
+    }
+}
+
 fn codec_args(fmt: &Format, mode: usize, value: i32, kbps: u32, bits: u32) -> Vec<String> {
     let b = format!("{}k", kbps);
     let kb = |x: i32| format!("{}k", x);
@@ -766,6 +985,7 @@ fn codec_args(fmt: &Format, mode: usize, value: i32, kbps: u32, bits: u32) -> Ve
         (Enc::Wav, _) => v(&["-c:a", if bits >= 24 { "pcm_s24le" } else { "pcm_s16le" }]),
         (Enc::Aiff, _) => v(&["-c:a", if bits >= 24 { "pcm_s24be" } else { "pcm_s16be" }]),
         (Enc::WavPack, _) => v(&["-c:a", "wavpack", "-compression_level", &val]),
+        (Enc::Mpc, _) => Vec::new(),
         (Enc::None, _) => Vec::new(),
     }
 }
@@ -1040,11 +1260,11 @@ pub fn embed_tags(path: &Path, enc: Enc, tags: &[(String, String)], cover: Optio
             let riff = (bytes.len() - 8) as u32;
             bytes[4..8].copy_from_slice(&riff.to_le_bytes());
         }
-        Enc::WavPack => {
+        Enc::WavPack | Enc::Mpc => {
             strip_ape(&mut bytes);
             bytes.extend(ape_tag(tags, cover));
         }
-        _ => return Err("tags are only embedded in WAV and WavPack files".into()),
+        _ => return Err("tags are only embedded in WAV, WavPack and MPC files".into()),
     }
     write_replace(path, &bytes)
 }
@@ -1070,6 +1290,29 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
 
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = dir.join(format!(".ac-{}-{}.{}", std::process::id(), nanos, fmt.ext));
+    let correction_tmp = if fmt.enc == Enc::WavPack && mode == 2 {
+        Some(tmp.with_extension("wvc"))
+    } else {
+        None
+    };
+
+    let mut tags = info.map(|i| i.tags.clone()).unwrap_or_default();
+    apply_pairs(&mut tags, &pattern_pairs(opts, &stem));
+    let cover = match info.and_then(|i| i.cover.as_ref().map(|c| (input, c))) {
+        Some((src, ci)) => read_cover(src, ci),
+        None => None,
+    };
+    let cover_file = if fmt.enc == Enc::Opus {
+        match cover.as_ref() {
+            Some(c) => {
+                let ext = if c.mime == "image/png" { "png" } else { "jpg" };
+                Some(TempFile::write(&format!(".ac-cover-{}-{}.{}", std::process::id(), nanos, ext), &c.data)?)
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
 
     let (mut sample_rate, mut channels) = (opts.sample_rate, opts.channels);
     if fmt.enc == Enc::Speex {
@@ -1121,22 +1364,24 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
         args.push("-ac".into());
         args.push(channels.to_string());
     }
-    // LAME is a stand-alone CLI here (dBpoweramp used the LAME DLL), so MP3 is
-    // decoded to a temporary WAV first. That also lets one -q setting apply to
-    // VBR, ABR, CBR and free format.
-    let wav_stage = if matches!(fmt.enc, Enc::WavPack | Enc::Flac | Enc::Mp3) {
+    // dBpoweramp used one encoder component per format. The same native or
+    // reference encoders are used here where Linux builds exist, so decode to
+    // a temporary WAV first and let that encoder write the final bitstream.
+    let wav_stage = if uses_native_encoder(fmt.enc) {
         Some(TempFile(std::env::temp_dir().join(format!(".ac-wvstage-{}-{}.wav", std::process::id(), nanos))))
     } else {
         None
     };
-    let stage_bits = if fmt.enc == Enc::Mp3 { 16 } else { bits };
+    let stage_bits = if matches!(fmt.enc, Enc::Mp3 | Enc::Speex) { 16 } else { bits };
     let codec = if wav_stage.is_some() {
         vec!["-c:a".to_string(), if stage_bits >= 24 { "pcm_s24le".to_string() } else { "pcm_s16le".to_string() }]
     } else {
         codec_args(fmt, mode, value, opts.bitrate_kbps, bits)
     };
     args.extend(codec);
-    args.extend(muxer_args(fmt.enc));
+    if wav_stage.is_none() {
+        args.extend(muxer_args(fmt.enc));
+    }
     let target = match &wav_stage {
         Some(stage) => stage.0.clone(),
         None => tmp.clone(),
@@ -1145,76 +1390,57 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
 
     let mut output = Command::new("ffmpeg").args(&args).output().map_err(|e| format!("ffmpeg not found: {}", e))?;
     if let (Some(stage), true) = (&wav_stage, output.status.success()) {
-        let mut args2: Vec<String> = ["-hide_banner", "-nostdin", "-v", "error", "-y", "-threads", "1", "-i"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        if fmt.enc == Enc::Flac {
-            let level = format!("-{}", value);
-            let stage_path = stage.0.to_string_lossy().to_string();
-            let tmp_path = tmp.to_string_lossy().to_string();
-            output = Command::new("flac")
-                .args(["-s", "-f", level.as_str(), "-o", tmp_path.as_str(), stage_path.as_str()])
-                .output()
-                .map_err(|e| format!("flac encoder not found: {}", e))?;
-        } else if fmt.enc == Enc::Mp3 {
-            let mut la = vec![
-                "--silent".to_string(),
-                "-q".to_string(),
-                opts.mp3_quality.clamp(0, 9).to_string(),
-            ];
-            match mode {
-                0 => {
-                    la.push("-V".into());
-                    la.push(value.to_string());
-                }
-                1 => {
-                    la.push("-b".into());
-                    la.push(value.to_string());
-                }
-                2 => {
-                    la.push("--abr".into());
-                    la.push(value.to_string());
-                }
-                3 => {
-                    la.push("--freeformat".into());
-                    la.push("-b".into());
-                    la.push(value.to_string());
-                }
-                _ => {}
-            }
-            la.push(stage.0.to_string_lossy().to_string());
-            la.push(tmp.to_string_lossy().to_string());
-            output = Command::new("lame").args(&la).output().map_err(|e| format!("lame encoder not found: {}", e))?;
-        } else {
-            args2.push(stage.0.to_string_lossy().to_string());
-            args2.extend(["-map", "0:a:0", "-map_metadata", "-1"].iter().map(|s| s.to_string()));
-            args2.extend(codec_args(fmt, mode, value, opts.bitrate_kbps, bits));
-            args2.push(tmp.to_string_lossy().to_string());
-            output = Command::new("ffmpeg").args(&args2).output().map_err(|e| format!("ffmpeg not found: {}", e))?;
-        }
+        let (tool, native_args) = native_encoder_args(
+            fmt,
+            mode,
+            value,
+            opts,
+            &tags,
+            cover.as_ref(),
+            cover_file.as_ref().map(|f| f.0.as_path()),
+            &stage.0,
+            &tmp,
+        )
+        .expect("a WAV stage means this format has a native encoder");
+        output = Command::new(tool)
+            .args(&native_args)
+            .output()
+            .map_err(|e| format!("{} encoder not found: {}", tool, e))?;
     }
     if !output.status.success() {
         if opts.delete_on_error {
             let _ = fs::remove_file(&tmp);
+            if let Some(c) = &correction_tmp {
+                let _ = fs::remove_file(c);
+            }
         } else {
             let _ = fs::rename(&tmp, &final_path);
+            if let Some(c) = &correction_tmp {
+                let _ = fs::rename(c, final_path.with_extension("wvc"));
+            }
         }
         let fallback = if fmt.enc == Enc::Mp3 { "lame failed" } else { "encoder failed" };
         return Err(last_line_or(&output.stderr, fallback));
     }
     fs::rename(&tmp, &final_path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
+        if let Some(c) = &correction_tmp {
+            let _ = fs::remove_file(c);
+        }
         e.to_string()
     })?;
+    if let Some(c) = &correction_tmp {
+        fs::rename(c, final_path.with_extension("wvc")).map_err(|e| {
+            let _ = fs::remove_file(c);
+            e.to_string()
+        })?;
+    }
 
-    let mut tags = info.map(|i| i.tags.clone()).unwrap_or_default();
-    apply_pairs(&mut tags, &pattern_pairs(opts, &stem));
-    let cover = match info.and_then(|i| i.cover.as_ref().map(|c| (input, c))) {
-        Some((src, ci)) => read_cover(src, ci),
-        None => None,
-    };
-    write_all(&final_path, &tags, cover.as_ref())?;
+    // oggenc, opusenc and speexenc write Vorbis comments and pictures during
+    // encoding; remuxing them through ffmpeg here would only add a Lavf tag.
+    if !matches!(fmt.enc, Enc::Ogg | Enc::Opus | Enc::Speex) {
+        write_all(&final_path, &tags, cover.as_ref())?;
+    }
 
     if opts.delete_source && final_path != input {
         let _ = fs::remove_file(input);

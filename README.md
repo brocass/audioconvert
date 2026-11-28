@@ -6,10 +6,13 @@ AudioConvert copies all readable metadata and embedded album art when converting
 
 ## Features
 
-- Convert tracks to MP3, WAV, FLAC, AIFF, M4A, M4B, Apple Lossless, WavPack, Ogg Vorbis, Opus, Windows Media Audio and Speex.
-- MP3 uses the standalone [LAME](https://lame.sourceforge.io/) encoder and is labelled **MP3 (LAME)**. The **Advanced…** button sets LAME's `-q` effort from 0 (slowest, highest quality) to 9 (fastest, lowest quality); the default is `-q 3`. The setting applies to VBR, ABR, CBR and Free Format.
-- FLAC uses the official Xiph Free Lossless Audio Codec reference `flac` encoder.
-- FLAC tags and cover art are written directly with Xiph `metaflac`; no ffmpeg remux is used for tagging.
+- Convert tracks to MP3, WAV, FLAC, AIFF, M4A, M4B, Apple Lossless, WavPack, Ogg Vorbis, Opus, Windows Media Audio, Speex and Musepack.
+- Where dBpoweramp ships a dedicated encoder component with a Linux reference build, AudioConvert uses that same encoder instead of ffmpeg: LAME for MP3, Xiph `flac` for FLAC, Fraunhofer FDK (`fdkaac`) for M4A/M4B, reference `wavpack`, Xiph `oggenc` for Ogg Vorbis, Xiph `opusenc` for Opus, reference `speexenc` for Speex and reference `mpcenc` for Musepack.
+- MP3 is labelled **MP3 (LAME)**. The **Advanced…** button sets LAME's `-q` effort from 0 (slowest, highest quality) to 9 (fastest, lowest quality); the default is `-q 3`. The setting applies to VBR, ABR, CBR and Free Format.
+- FLAC tags and cover art are written directly with Xiph `metaflac`; Ogg Vorbis, Opus and Speex comments and pictures are written by their native encoders. No ffmpeg remux is used for those formats.
+- WavPack supports Lossless, Lossy and Lossless & Lossy (correction file) modes; hybrid conversions write a matching `.wvc` file beside the `.wv` file.
+- WAV, AIFF, Apple Lossless and Windows Media Audio still use ffmpeg: WAV/AIFF are plain PCM, ffmpeg's ALAC is the Apple reference implementation, and no Microsoft WMA encoder is available on Linux. WMA Voice 9 is approximated with WMA 9.2.
+- Monkey's Audio (APE) remains unavailable because no Linux command-line encoder is available.
 - Per-format encoder modes and sliders.
 - Copies all text tags the source exposes, including MusicBrainz and ReplayGain fields.
 - Copies embedded album art to every supported output format.
@@ -22,10 +25,22 @@ AudioConvert copies all readable metadata and embedded album art when converting
 Linux build and runtime tools:
 
 - Rust/Cargo
-- `ffmpeg` and `ffprobe`
-- `lame` command-line encoder (for MP3)
-- Xiph `flac` and `metaflac`
+- `ffmpeg` and `ffprobe` (decoding, PCM/ALAC/WMA, and media inspection)
+- `lame` command-line encoder (MP3)
+- Xiph `flac` and `metaflac` (FLAC)
+- `fdkaac` / libfdk-aac (M4A and M4B)
+- `wavpack` (all WavPack modes)
+- `vorbis-tools` (`oggenc` for Ogg Vorbis)
+- `opus-tools` (`opusenc` for Opus)
+- `speex` (`speexenc` for Speex)
+- `musepack-tools` (`mpcenc` for Musepack)
 - optional: `nautilus-python` for the file-manager menu
+
+On Arch Linux:
+
+```bash
+sudo pacman -S --needed ffmpeg lame flac fdkaac wavpack vorbis-tools opus-tools speex musepack-tools
+```
 
 ## Build
 
@@ -78,6 +93,6 @@ AUDIOCONVERT_SAMPLE_M4A="/path/to/sample.m4a" cargo test --release m4a -- --noca
 
 ## Notes
 
-LAME only encodes mono or stereo MP3; multichannel sources are downmixed to stereo unless **Mono** is selected.
+LAME only encodes mono or stereo MP3; multichannel sources are downmixed to stereo unless **Mono** is selected. If a native encoder is missing, the conversion error names the missing tool instead of silently falling back to ffmpeg.
 
 The project was originally built as a recreation of dBpoweramp; `MECHANICS.md` records the reference-program evidence and which values are estimated. AudioConvert is an independent implementation and is not affiliated with Illustrate or dBpoweramp.
