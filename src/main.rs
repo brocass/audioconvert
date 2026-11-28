@@ -97,6 +97,7 @@ struct App {
     shot_requested: bool,
     pending_start: bool,
     pending_tags: bool,
+    show_mp3_advanced: bool,
 }
 
 impl App {
@@ -127,6 +128,7 @@ impl App {
             shot_requested: false,
             pending_start: false,
             pending_tags: edit_tags,
+            show_mp3_advanced: false,
         };
         app.add_paths(files);
         if convert_now && !app.tracks.is_empty() {
@@ -392,6 +394,26 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
+        if self.show_mp3_advanced {
+            egui::Window::new("MP3 Advanced")
+                .open(&mut self.show_mp3_advanced)
+                .resizable(false)
+                .default_width(340.0)
+                .show(ctx, |ui| {
+                    ui.label(RichText::new("LAME encoder quality (-q)").strong());
+                    ui.add(egui::Slider::new(&mut self.opts.mp3_quality, 0..=9).text("Quality"));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("-q 0 slowest, highest quality").small().color(Color32::GRAY));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new("-q 9 fastest, lowest quality").small().color(Color32::GRAY));
+                        });
+                    });
+                    ui.label(RichText::new(format!("Current: -q {}", self.opts.mp3_quality)).strong());
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Applies to VBR, ABR, CBR and Free Format. Default is -q 3.").small().color(Color32::GRAY));
+                });
+        }
+
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !dropped.is_empty() {
             self.add_paths(dropped);
@@ -472,6 +494,12 @@ impl eframe::App for App {
                     }
                 } else {
                     mode_panel(ui, fmt, &mut self.opts.enc[fi]);
+                }
+                if fmt.ext == "mp3" {
+                    if ui.button("Advanced…").clicked() {
+                        self.show_mp3_advanced = true;
+                    }
+                    ui.label(RichText::new(format!("LAME -q {}", self.opts.mp3_quality)).small().color(Color32::GRAY));
                 }
                 ui.label("Sample rate");
                 egui::ComboBox::from_id_salt("rate")

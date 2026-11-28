@@ -335,3 +335,118 @@ pub fn mp4_write(file: &[u8], tags: &[(String, String)], cover: Option<&Cover>) 
     out.extend(&file[moov_atom.end..]);
     Ok(out)
 }
+
+// Writes an ID3v2.4 tag directly. LAME's own CLI is used for MP3 encoding, so
+// keeping the tagging here avoids an ffmpeg remux (which cannot read free
+// format bitstreams) and preserves every MusicBrainz/ReplayGain key as TXXX.
+fn synchsafe(n: usize) -> [u8; 4] {
+    [
+        ((n >> 21) & 0x7f) as u8,
+        ((n >> 14) & 0x7f) as u8,
+        ((n >> 7) & 0x7f) as u8,
+        (n & 0x7f) as u8,
+    ]
+}
+
+fn id3_frame(id: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+    let mut out = id.to_vec();
+    out.extend(synchsafe(payload.len()));
+    out.extend([0u8, 0]);
+    out.extend(payload);
+    out
+}
+
+fn id3_text(value: &str) -> Vec<u8> {
+    let mut out = vec![3u8]; // UTF-8
+    out.extend(value.as_bytes());
+    out.push(0);
+    out
+}
+
+fn id3_txxx(key: &str, value: &str) -> Vec<u8> {
+    let mut out = vec![3u8];
+    out.extend(key.as_bytes());
+    out.push(0);
+    out.extend(value.as_bytes());
+    id3_frame(b"TXXX", &out)
+}
+
+fn id3_language_text(id: &[u8; 4], value: &str) -> Vec<u8> {
+    let mut out = vec![3u8, b'e', b'n', b'g', 0];
+    out.extend(value.as_bytes());
+    id3_frame(id, &out)
+}
+
+fn id3_text_frame(key: &str, value: &str) -> Vec<u8> {
+    let lower = key.to_ascii_lowercase();
+    let id = match lower.as_str() {
+        "title" => b"TIT2",
+        "artist" => b"TPE1",
+        "album" => b"TALB",
+        "album_artist" | "albumartist" => b"TPE2",
+        "composer" => b"TCOM",
+        "genre" => b"TCON",
+        "copyright" => b"TCOP",
+        "date" | "year" => b"TDRC",
+        "track" => b"TRCK",
+        "disc" => b"TPOS",
+        _ => return id3_txxx(key, value),
+    };
+    id3_frame(id, &id3_text(value))
+}
+
+fn id3_apic(cover: &Cover) -> Vec<u8> {
+    let mut out = vec![3u8];
+    out.extend(cover.mime.as_bytes());
+    out.push(0);
+    out.push(3); // front cover
+    out.push(0); // empty description
+    out.extend(&cover.data);
+    id3_frame(b"APIC", &out)
+}
+
+fn strip_id3(file: &[u8]) -> &[u8] {
+    let mut start = 0;
+    if file.len() >= 10 && &file[..3] == b"ID3" {
+        let size = ((file[6] as usize & 0x7f) << 21)
+            | ((file[7] as usize & 0x7f) << 14)
+            | ((file[8] as usize & 0x7f) << 7)
+            | (file[9] as usize & 0x7f);
+        start = (10 + size).min(file.len());
+        if file[5] & 0x10 != 0 {
+            start = (start + 10).min(file.len()); // ID3v2.4 footer
+        }
+    }
+    let mut end = file.len();
+    if end >= 128 && &file[end - 128..end] == b"TAG" {
+        end -= 128;
+    }
+    if start >= end {
+        return &[];
+    }
+    &file[start..end]
+}
+
+// Returns the whole MP3 with its ID3v2 tag replaced by `tags` and `cover`.
+pub fn mp3_write(file: &[u8], tags: &[(String, String)], cover: Option<&Cover>) -> Result<Vec<u8>, String> {
+    let mut frames = Vec::new();
+    for (key, value) in tags {
+        if value.trim().is_empty() || HIDDEN_KEYS.iter().any(|h| h.eq_ignore_ascii_case(key)) {
+            continue;
+        }
+        match key.to_ascii_lowercase().as_str() {
+            "comment" => frames.extend(id3_language_text(b"COMM", value)),
+            "lyrics" => frames.extend(id3_language_text(b"USLT", value)),
+            _ => frames.extend(id3_text_frame(key, value)),
+        }
+    }
+    if let Some(c) = cover {
+        frames.extend(id3_apic(c));
+    }
+
+    let mut out = b"ID3\x04\x00\x00".to_vec();
+    out.extend(synchsafe(frames.len()));
+    out.extend(frames);
+    out.extend(strip_id3(file));
+    Ok(out)
+}

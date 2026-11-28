@@ -60,7 +60,7 @@ const MP3_MODES: &[Mode] = &[
     Mode { name: "Variable Bit Rate (VBR)", steps: &[9, 8, 7, 6, 5, 4, 3, 2, 1, 0], default: 2, dropdown: false, available: true, lower: "Smaller file, lower quality", higher: "Bigger file, higher quality", note: "" },
     Mode { name: "Constant Bit Rate (CBR)", steps: BITRATES_MP3, default: 192, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
     Mode { name: "Average Bit Rate (ABR)", steps: BITRATES_MP3, default: 192, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
-    Mode { name: "Free Format", steps: &[8, 16, 24, 32, 48, 64, 80, 96, 128, 160, 192, 224, 256, 320], default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Approximated as constant bit rate in this version." },
+    Mode { name: "Free Format", steps: &[8, 16, 24, 32, 48, 64, 80, 96, 128, 160, 192, 224, 256, 320], default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Free format bitstreams are not supported by all players." },
 ];
 const M4B_MODES: &[Mode] = &[
     Mode { name: "Variable Bit Rate (VBR)", steps: &[5, 7, 10, 12, 15, 17, 20], default: 10, dropdown: false, available: true, lower: "Smaller file, lower quality", higher: "Bigger file, higher quality", note: "" },
@@ -220,6 +220,7 @@ pub struct Options {
     pub playlist: bool,
     pub tag_pattern: Option<String>,
     pub enc: Vec<(usize, i32)>,
+    pub mp3_quality: i32,
 }
 
 impl Options {
@@ -253,6 +254,7 @@ impl Default for Options {
             delete_on_error: true,
             playlist: false,
             tag_pattern: None,
+            mp3_quality: 3,
         }
     }
 }
@@ -479,6 +481,11 @@ pub fn write_all(path: &Path, tags: &[(String, String)], cover: Option<&Cover>) 
         "wav" => embed_tags(path, Enc::Wav, tags, cover),
         "wv" => embed_tags(path, Enc::WavPack, tags, cover),
         "flac" => metaflac_write(path, tags, cover),
+        "mp3" => {
+            let bytes = fs::read(path).map_err(|e| e.to_string())?;
+            let new = tags::mp3_write(&bytes, tags, cover)?;
+            write_replace(path, &new)
+        }
         _ => remux_tags(path, &ext, tags, cover),
     }
 }
@@ -707,13 +714,17 @@ fn unique_path(dir: &Path, stem: &str, ext: &str, input: &Path, overwrite: bool)
     first
 }
 
-fn last_line(bytes: &[u8]) -> String {
+fn last_line_or(bytes: &[u8], fallback: &str) -> String {
     String::from_utf8_lossy(bytes)
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty())
-        .unwrap_or("ffmpeg failed")
+        .unwrap_or(fallback)
         .to_string()
+}
+
+fn last_line(bytes: &[u8]) -> String {
+    last_line_or(bytes, "ffmpeg failed")
 }
 
 fn codec_args(fmt: &Format, mode: usize, value: i32, kbps: u32, bits: u32) -> Vec<String> {
@@ -1065,6 +1076,14 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
         sample_rate = 16000;
         channels = 1;
     }
+    // LAME only encodes mono or stereo. ffmpeg's libmp3lame downmixed
+    // multichannel input automatically; do the same for the standalone CLI.
+    if fmt.enc == Enc::Mp3 && channels == 0 {
+        let source_channels = info.map(|i| i.channels).unwrap_or(2);
+        if source_channels > 2 {
+            channels = 2;
+        }
+    }
     let source_bits = info.map(|i| i.bits).unwrap_or(0);
     let bits = if opts.bit_depth != 0 {
         opts.bit_depth
@@ -1102,13 +1121,17 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
         args.push("-ac".into());
         args.push(channels.to_string());
     }
-    let wav_stage = if matches!(fmt.enc, Enc::WavPack | Enc::Flac) {
+    // LAME is a stand-alone CLI here (dBpoweramp used the LAME DLL), so MP3 is
+    // decoded to a temporary WAV first. That also lets one -q setting apply to
+    // VBR, ABR, CBR and free format.
+    let wav_stage = if matches!(fmt.enc, Enc::WavPack | Enc::Flac | Enc::Mp3) {
         Some(TempFile(std::env::temp_dir().join(format!(".ac-wvstage-{}-{}.wav", std::process::id(), nanos))))
     } else {
         None
     };
+    let stage_bits = if fmt.enc == Enc::Mp3 { 16 } else { bits };
     let codec = if wav_stage.is_some() {
-        vec!["-c:a".to_string(), if bits >= 24 { "pcm_s24le".to_string() } else { "pcm_s16le".to_string() }]
+        vec!["-c:a".to_string(), if stage_bits >= 24 { "pcm_s24le".to_string() } else { "pcm_s16le".to_string() }]
     } else {
         codec_args(fmt, mode, value, opts.bitrate_kbps, bits)
     };
@@ -1134,6 +1157,35 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
                 .args(["-s", "-f", level.as_str(), "-o", tmp_path.as_str(), stage_path.as_str()])
                 .output()
                 .map_err(|e| format!("flac encoder not found: {}", e))?;
+        } else if fmt.enc == Enc::Mp3 {
+            let mut la = vec![
+                "--silent".to_string(),
+                "-q".to_string(),
+                opts.mp3_quality.clamp(0, 9).to_string(),
+            ];
+            match mode {
+                0 => {
+                    la.push("-V".into());
+                    la.push(value.to_string());
+                }
+                1 => {
+                    la.push("-b".into());
+                    la.push(value.to_string());
+                }
+                2 => {
+                    la.push("--abr".into());
+                    la.push(value.to_string());
+                }
+                3 => {
+                    la.push("--freeformat".into());
+                    la.push("-b".into());
+                    la.push(value.to_string());
+                }
+                _ => {}
+            }
+            la.push(stage.0.to_string_lossy().to_string());
+            la.push(tmp.to_string_lossy().to_string());
+            output = Command::new("lame").args(&la).output().map_err(|e| format!("lame encoder not found: {}", e))?;
         } else {
             args2.push(stage.0.to_string_lossy().to_string());
             args2.extend(["-map", "0:a:0", "-map_metadata", "-1"].iter().map(|s| s.to_string()));
@@ -1148,7 +1200,8 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
         } else {
             let _ = fs::rename(&tmp, &final_path);
         }
-        return Err(last_line(&output.stderr));
+        let fallback = if fmt.enc == Enc::Mp3 { "lame failed" } else { "encoder failed" };
+        return Err(last_line_or(&output.stderr, fallback));
     }
     fs::rename(&tmp, &final_path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
@@ -1228,6 +1281,11 @@ mod tests {
 
     fn pair(k: &str, v: &str) -> (String, String) {
         (k.to_string(), v.to_string())
+    }
+
+    #[test]
+    fn mp3_default_quality_is_q3() {
+        assert_eq!(Options::default().mp3_quality, 3);
     }
 
     #[test]
@@ -1348,6 +1406,25 @@ mod tests {
                     opts.out_dir = Some(dir.join(f.ext).join(format!("{}_{}_{}", f.label.replace(['/', ' ', '(', ')'], "_"), mode, value)));
                     opts.tag_pattern = Some("{track} - {artist} - {title}".into());
                     let out = convert_one(&src, Some(&info), &opts).unwrap_or_else(|e| panic!("{} mode {} value {}: {}", f.label, mode, value, e));
+                    if f.ext == "mp3" && mode == 3 {
+                        // ffprobe cannot parse LAME free format streams, but
+                        // LAME can decode them back to PCM.
+                        let raw = fs::read(&out).unwrap();
+                        assert!(raw.starts_with(b"ID3"), "free format MP3 lost its ID3 tag");
+                        let decoded = out.with_extension("wav");
+                        let ok = Command::new("lame")
+                            .args(["--silent", "--decode"])
+                            .arg(&out)
+                            .arg(&decoded)
+                            .status()
+                            .unwrap()
+                            .success();
+                        assert!(ok, "lame could not decode its free format output");
+                        let got = probe(&decoded).unwrap();
+                        assert!(got.duration > 1.5, "{}", f.label);
+                        println!("{} mode {} value {} -> {} (free format, decoded OK)", f.label, mode, value, out.display());
+                        continue;
+                    }
                     let got = probe(&out).unwrap();
                     assert!(got.duration > 1.5, "{}", f.label);
                     println!("{} mode {} value {} -> {} ({} Hz, {} ch)", f.label, mode, value, out.display(), got.sample_rate, got.channels);

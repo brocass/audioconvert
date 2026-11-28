@@ -7,7 +7,7 @@ AudioConvert copies all readable metadata and embedded album art when converting
 ## Features
 
 - Convert tracks to MP3, WAV, FLAC, AIFF, M4A, M4B, Apple Lossless, WavPack, Ogg Vorbis, Opus, Windows Media Audio and Speex.
-- MP3 uses LAME through ffmpeg and is labelled **MP3 (LAME)**.
+- MP3 uses the standalone [LAME](https://lame.sourceforge.io/) encoder and is labelled **MP3 (LAME)**. The **Advanced…** button sets LAME's `-q` effort from 0 (slowest, highest quality) to 9 (fastest, lowest quality); the default is `-q 3`. The setting applies to VBR, ABR, CBR and Free Format.
 - FLAC uses the official Xiph Free Lossless Audio Codec reference `flac` encoder.
 - FLAC tags and cover art are written directly with Xiph `metaflac`; no ffmpeg remux is used for tagging.
 - Per-format encoder modes and sliders.
@@ -23,6 +23,7 @@ Linux build and runtime tools:
 
 - Rust/Cargo
 - `ffmpeg` and `ffprobe`
+- `lame` command-line encoder (for MP3)
 - Xiph `flac` and `metaflac`
 - optional: `nautilus-python` for the file-manager menu
 
@@ -76,5 +77,7 @@ AUDIOCONVERT_SAMPLE_M4A="/path/to/sample.m4a" cargo test --release m4a -- --noca
 ```
 
 ## Notes
+
+LAME only encodes mono or stereo MP3; multichannel sources are downmixed to stereo unless **Mono** is selected.
 
 The project was originally built as a recreation of dBpoweramp; `MECHANICS.md` records the reference-program evidence and which values are estimated. AudioConvert is an independent implementation and is not affiliated with Illustrate or dBpoweramp.

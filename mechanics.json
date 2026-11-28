@@ -69,6 +69,19 @@
       "estimated": true
     },
     {
+      "name": "MP3 Advanced quality range",
+      "group": "encoding",
+      "value": "-q 0 to -q 9",
+      "source": "request text (dBpoweramp Advanced quality); LAME -q internal algorithm quality"
+    },
+    {
+      "name": "MP3 Advanced default quality",
+      "group": "encoding",
+      "value": "-q 3",
+      "unit": "LAME quality",
+      "source": "request text (dBpoweramp default); LAME -q default"
+    },
+    {
       "name": "MP3 VBR average kbps per step",
       "group": "encoding",
       "value": "V0 245, V1 225, V2 190, V3 175, V4 165, V5 130, V6 115, V7 100, V8 85, V9 65",
@@ -94,8 +107,8 @@
       "group": "encoding",
       "value": "8 to 320",
       "unit": "kbps",
-      "note": "approximated as constant bit rate in this version",
-      "estimated": true
+      "note": "LAME's native --freeformat; ffprobe cannot read free format streams",
+      "source": "request text (LAME Free Format)"
     },
     {
       "name": "M4B VBR quality steps",

@@ -16,7 +16,7 @@ The program ships one encoder/decoder component per format. Those present in the
 
 | Format in app | Component in program | Offset | Status here |
 |---|---|---|---|
-| MP3 (LAME) | MP3 (LAME).dll | 54932939 | built (LAME via ffmpeg libmp3lame) |
+| MP3 (LAME) | MP3 (LAME).dll | 54932939 | built (standalone LAME CLI, `-q` 0–9 default 3) |
 | WAV | Wave.dll | (listed) | built (PCM 16/24) |
 | FLAC | FLAC.dll | 54933895 | built |
 | AIFF | Aiff.dll | 54934298 | built |
@@ -40,14 +40,15 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 | Format | Modes (dropdown) | Slider / dropdown range | Built as |
 |---|---|---|---|
 | FLAC | Lossless Encoding | Level 0 (fastest) to Level 8 (Highest), default Level 5 (recommended) | flac -0 to -8 (Xiph reference encoder) |
-| MP3 | VBR, CBR, ABR, Free Format | VBR V9 to V0 (step values shown as average kbps); CBR/ABR 32 to 320 kbps; Free Format 8 to 320 kbps | libmp3lame -q:a / -b:a / -abr 1 |
+| MP3 | VBR, CBR, ABR, Free Format | VBR V9 to V0 (step values shown as average kbps); CBR/ABR 32 to 320 kbps; Free Format 8 to 320 kbps; Advanced `-q` 0 to 9 (default 3) | standalone LAME `-V` / `-b` / `--abr` / `--freeformat`, all with `-q` |
 | M4B | VBR, CBR | VBR quality 0.5 to 2.0; CBR 32 to 320 kbps | aac -q:a / -b:a |
 | WavPack | Lossless, Lossy, Lossless & Lossy (correction file) | Lossless compression level 0 to 8; lossy modes shown but not built | wavpack -compression_level |
 | Ogg Vorbis | VBR, CBR, ABR | VBR quality -1 to 10; CBR/ABR 64 to 320 kbps | libvorbis -q:a / -b:a with min/max rate / -b:a |
 | Opus | VBR, CBR, ABR | 32 to 320 kbps | libopus -vbr 1 / 0 / 2 (ABR is closest as constrained VBR) |
 | Windows Media Audio 10 | Voice 9, 9.2 Lossless, 9.2, 10 Professional | Voice 9 24 to 64 kbps; 9.2 64 to 256 kbps; Lossless and Professional not built | wmav2 -b:a |
 
-- Free Format: approximated as constant bit rate; LAME's true free format is not reachable through ffmpeg. estimated.
+- Free Format: LAME's native `--freeformat`; ffprobe cannot read free format streams, so the test decodes them with `lame --decode` instead. estimated: playback support in other players.
+- MP3 is mono or stereo only; multichannel sources are downmixed to stereo when Channels = Keep, matching ffmpeg's old automatic libmp3lame behaviour.
 - Voice 9 is approximated with the 9.2 encoder. estimated.
 - The modes that are not built show their slider greyed out and report "not in this version" when converting.
 - Per-step kbps for VBR (MP3) and quality-to-kbps (Ogg Vorbis) are estimated averages, not measured.
@@ -70,7 +71,7 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 - Technical fields are never shown or copied: major brand, minor version, compatible brands, creation time, encoder, handler name, language. Estimated from the file's own fields.
 - Reading: M4A and M4B tags are read straight from the file's tag block (every item, including freeform ones). Other formats are read through ffprobe. Source: the person's sample file, Nearly [2026] / 01 - Bullion - Very Few Inspirations.m4a (29 tags and a 1200 x 1200 JPEG).
 - Writing: only changed rows are written, to every selected file; removed rows are removed; OK saves, Cancel discards. Writing keeps the audio unchanged.
-- Writing per format: M4A/M4B/Apple Lossless rewrite the tag block directly (the ffmpeg MP4 muxer drops every tag outside its fixed list). WAV uses ID3 frames, WavPack uses APE items, FLAC uses Xiph `metaflac` to write canonical Vorbis comments and the PICTURE block without remuxing, and the other formats use ffmpeg's tag writer (ID3 for MP3/AIFF, Vorbis comments for Ogg/Opus/Speex, ASF for WMA).
+- Writing per format: M4A/M4B/Apple Lossless rewrite the tag block directly (the ffmpeg MP4 muxer drops every tag outside its fixed list). MP3 uses a direct ID3v2.3 writer so free format streams are not remuxed; WAV uses ID3 frames, WavPack uses APE items, FLAC uses Xiph `metaflac` to write canonical Vorbis comments and the PICTURE block without remuxing, and the other formats use ffmpeg's tag writer (ID3 for AIFF, Vorbis comments for Ogg/Opus/Speex, ASF for WMA).
 - Verified by the app's tests: the sample M4A keeps all 21 tags and its art after an edit, and converts to MP3 with every tag and the art; a test MP3 converts to all 12 formats keeping art and title and artist.
 
 ## Album art and metadata on conversion (person's request)
