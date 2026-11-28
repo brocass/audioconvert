@@ -381,6 +381,12 @@
       "estimated": true
     },
     {
+      "name": "Vorbis comment aliases",
+      "group": "tags",
+      "value": "MUSICBRAINZ_ALBUMTYPE plus RELEASETYPE; MUSICBRAINZ_ALBUMSTATUS plus RELEASESTATUS",
+      "source": "FLAC files in the library carry both spellings; Picard and Plex use RELEASETYPE/RELEASESTATUS while Mp3tag and Jaikoz use MUSICBRAINZ_*"
+    },
+    {
       "name": "album art panel",
       "group": "tags",
       "value": "size px, size KB, JPEG or PNG, View, remove, Add From File",

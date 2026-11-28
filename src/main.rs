@@ -52,7 +52,10 @@ const EXTRA_TAG_LABELS: &[(&str, &str)] = &[
     ("MUSICBRAINZ_ARTISTID", "MusicBrainz Artist Id"),
     ("MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz Album Artist Id"),
     ("MUSICBRAINZ_ALBUMTYPE", "MusicBrainz Album Type"),
+    ("RELEASETYPE", "MusicBrainz Album Type"),
     ("MUSICBRAINZ_ALBUMSTATUS", "MusicBrainz Album Status"),
+    ("RELEASESTATUS", "MusicBrainz Album Status"),
+    ("RELEASECOUNTRY", "MusicBrainz Album Release Country"),
     ("MUSICBRAINZ_RELEASECOUNTRY", "MusicBrainz Album Release Country"),
     ("MUSICBRAINZ_WORKID", "MusicBrainz Work Id"),
     ("REPLAYGAIN_TRACK_GAIN", "ReplayGain Track Gain"),
@@ -1092,6 +1095,8 @@ mod tests {
     #[test]
     fn canonical_vorbis_keys_get_friendly_labels() {
         assert_eq!(label_for("MUSICBRAINZ_ALBUMTYPE"), "MusicBrainz Album Type");
+        assert_eq!(label_for("RELEASETYPE"), "MusicBrainz Album Type");
+        assert_eq!(label_for("RELEASESTATUS"), "MusicBrainz Album Status");
         assert_eq!(label_for("MUSICBRAINZ_ALBUMID"), "MusicBrainz Album Id");
         assert_eq!(label_for("ALBUMARTIST"), "Album Artist");
         assert_eq!(label_for("TRACKNUMBER"), "Track");

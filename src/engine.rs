@@ -544,13 +544,14 @@ fn metaflac_write(path: &Path, tags: &[(String, String)], cover: Option<&Cover>)
         if value.trim().is_empty() {
             continue;
         }
-        let key = vorbis_key(key);
-        if written.iter().any(|k| k == &key) {
-            continue;
-        }
-        written.push(key.clone());
         let value = value.replace('\r', " ").replace('\n', " ");
-        args.push(format!("--set-tag={}={}", key, value));
+        for key in vorbis_keys(key) {
+            if written.iter().any(|k| k == &key) {
+                continue;
+            }
+            written.push(key.clone());
+            args.push(format!("--set-tag={}={}", key, value));
+        }
     }
 
     if let (Some(c), Some(cf)) = (cover, &cover_file) {
@@ -585,8 +586,8 @@ fn vorbis_key(key: &str) -> String {
         "musicbrainz_artist_id" | "musicbrainz_artistid" => "MUSICBRAINZ_ARTISTID",
         "musicbrainz_album_artist_id" | "musicbrainz_albumartistid" | "musicbrainz_release_artist_id" | "musicbrainz_releaseartistid" => "MUSICBRAINZ_ALBUMARTISTID",
         "musicbrainz_work_id" | "musicbrainz_workid" => "MUSICBRAINZ_WORKID",
-        "musicbrainz_album_type" | "musicbrainz_albumtype" | "musicbrainz_release_type" | "musicbrainz_releasetype" => "MUSICBRAINZ_ALBUMTYPE",
-        "musicbrainz_album_status" | "musicbrainz_albumstatus" | "musicbrainz_release_status" | "musicbrainz_releasestatus" => "MUSICBRAINZ_ALBUMSTATUS",
+        "musicbrainz_album_type" | "musicbrainz_albumtype" | "musicbrainz_release_type" | "musicbrainz_releasetype" | "releasetype" => "MUSICBRAINZ_ALBUMTYPE",
+        "musicbrainz_album_status" | "musicbrainz_albumstatus" | "musicbrainz_release_status" | "musicbrainz_releasestatus" | "releasestatus" => "MUSICBRAINZ_ALBUMSTATUS",
         "musicbrainz_album_release_country" | "musicbrainz_albumreleasecountry" | "musicbrainz_release_country" | "musicbrainz_releasecountry" => "MUSICBRAINZ_RELEASECOUNTRY",
         "album_artist" | "albumartist" => "ALBUMARTIST",
         "track" | "track_number" | "tracknumber" => "TRACKNUMBER",
@@ -612,6 +613,23 @@ fn vorbis_key(key: &str) -> String {
     } else {
         cleaned
     }
+}
+
+// FLAC/Vorbis readers use two competing spellings for the MusicBrainz
+// release type and status. Picard, Plex and Symfonium look for RELEASETYPE and
+// RELEASESTATUS; Mp3tag, Jaikoz and dBpoweramp's own tag names use the
+// MUSICBRAINZ_* spellings. The FLAC files in a normal library carry both, so
+// write both aliases to preserve the value whichever convention the reader
+// follows.
+fn vorbis_keys(key: &str) -> Vec<String> {
+    let primary = vorbis_key(key);
+    let mut keys = vec![primary.clone()];
+    match primary.as_str() {
+        "MUSICBRAINZ_ALBUMTYPE" => keys.push("RELEASETYPE".to_string()),
+        "MUSICBRAINZ_ALBUMSTATUS" => keys.push("RELEASESTATUS".to_string()),
+        _ => {}
+    }
+    keys
 }
 
 fn remux_tags(path: &Path, ext: &str, tags: &[(String, String)], cover: Option<&Cover>) -> Result<(), String> {
@@ -861,10 +879,17 @@ fn native_encoder_args(
                     oa.push(value.to_string());
                 }
             }
+            let mut written = Vec::new();
             for (key, val) in tags {
                 if !val.trim().is_empty() {
-                    oa.push("-c".into());
-                    oa.push(format!("{}={}", key, val));
+                    for key in vorbis_keys(key) {
+                        if written.iter().any(|k| k == &key) {
+                            continue;
+                        }
+                        written.push(key.clone());
+                        oa.push("-c".into());
+                        oa.push(format!("{}={}", key, val));
+                    }
                 }
             }
             if let Some(c) = cover {
@@ -886,10 +911,17 @@ fn native_encoder_args(
                 "--bitrate".into(),
                 value.to_string(),
             ];
+            let mut written = Vec::new();
             for (key, val) in tags {
                 if !val.trim().is_empty() {
-                    oa.push("--comment".into());
-                    oa.push(format!("{}={}", key, val));
+                    for key in vorbis_keys(key) {
+                        if written.iter().any(|k| k == &key) {
+                            continue;
+                        }
+                        written.push(key.clone());
+                        oa.push("--comment".into());
+                        oa.push(format!("{}={}", key, val));
+                    }
                 }
             }
             if let (Some(c), Some(path)) = (cover, cover_path) {
@@ -902,10 +934,17 @@ fn native_encoder_args(
         }
         Enc::Speex => {
             let mut sa = vec!["--narrowband".to_string(), "--quality".into(), "8".into()];
+            let mut written = Vec::new();
             for (key, val) in tags {
                 if !val.trim().is_empty() {
-                    sa.push("--comment".into());
-                    sa.push(format!("{}={}", key, val));
+                    for key in vorbis_keys(key) {
+                        if written.iter().any(|k| k == &key) {
+                            continue;
+                        }
+                        written.push(key.clone());
+                        sa.push("--comment".into());
+                        sa.push(format!("{}={}", key, val));
+                    }
                 }
             }
             if let Some(c) = cover {
@@ -1521,9 +1560,18 @@ mod tests {
         assert_eq!(vorbis_key("MusicBrainz Release Track Id"), "MUSICBRAINZ_RELEASETRACKID");
         assert_eq!(vorbis_key("MusicBrainz Album Type"), "MUSICBRAINZ_ALBUMTYPE");
         assert_eq!(vorbis_key("musicbrainz album type"), "MUSICBRAINZ_ALBUMTYPE");
+        assert_eq!(vorbis_key("RELEASETYPE"), "MUSICBRAINZ_ALBUMTYPE");
         assert_eq!(vorbis_key("musicbrainz_albumid"), "MUSICBRAINZ_ALBUMID");
         assert_eq!(vorbis_key("album_artist"), "ALBUMARTIST");
         assert_eq!(vorbis_key("Original Year"), "ORIGINALYEAR");
+    }
+
+    #[test]
+    fn vorbis_release_aliases_are_written() {
+        assert_eq!(vorbis_keys("MusicBrainz Album Type"), vec!["MUSICBRAINZ_ALBUMTYPE", "RELEASETYPE"]);
+        assert_eq!(vorbis_keys("RELEASETYPE"), vec!["MUSICBRAINZ_ALBUMTYPE", "RELEASETYPE"]);
+        assert_eq!(vorbis_keys("MusicBrainz Album Status"), vec!["MUSICBRAINZ_ALBUMSTATUS", "RELEASESTATUS"]);
+        assert_eq!(vorbis_keys("Title"), vec!["TITLE"]);
     }
 
     #[test]
@@ -1704,7 +1752,9 @@ mod tests {
             "MUSICBRAINZ_ARTISTID=9b2a1ef4-0e6b-4ddd-99fc-cdf223dccb08",
             "MUSICBRAINZ_ALBUMARTISTID=9b2a1ef4-0e6b-4ddd-99fc-cdf223dccb08",
             "MUSICBRAINZ_ALBUMTYPE=album",
+            "RELEASETYPE=album",
             "MUSICBRAINZ_ALBUMSTATUS=official",
+            "RELEASESTATUS=official",
             "MUSICBRAINZ_RELEASECOUNTRY=XW",
         ] {
             assert!(raw.lines().any(|line| line.trim() == expected), "missing {}: {}", expected, raw);
