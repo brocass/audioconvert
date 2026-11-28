@@ -4,29 +4,21 @@
     {
       "name": "output formats in Convert to",
       "group": "formats",
-      "value": 13,
+      "value": 11,
       "unit": "formats",
-      "source": "component list, MP3 (LAME).dll at offset 54932939 and the other format components"
+      "source": "FORMATS list in src/engine.rs; Speex, Monkey's Audio and Musepack removed at user request"
     },
     {
       "name": "Monkey's Audio (APE)",
       "group": "formats",
-      "value": "not built",
-      "source": "component Monkeys Audio.dll at offset 54934452; no Linux command-line encoder available"
+      "value": "removed from this build",
+      "source": "user request; component Monkeys Audio.dll at offset 54934452 remains in the reference program only"
     },
     {
-      "name": "Musepack encoder",
+      "name": "Musepack",
       "group": "encoding",
-      "value": "reference mpcenc CLI",
-      "source": "component Musepack.dll at offset 54934595"
-    },
-    {
-      "name": "Musepack quality steps",
-      "group": "encoding",
-      "value": "0 to 10",
-      "unit": "quality",
-      "source": "mpcenc --quality scale; default 5 (standard)",
-      "estimated": true
+      "value": "removed from this build",
+      "source": "user request; component Musepack.dll at offset 54934595 remains in the reference program only"
     },
     {
       "name": "batch cores per track",
@@ -38,8 +30,8 @@
     {
       "name": "audio encoder route",
       "group": "encoding",
-      "value": "native/reference CLI where available; ffmpeg only for decoding, WAV, AIFF, ALAC and WMA",
-      "source": "dBpoweramp component list and matching Linux CLI tools"
+      "value": "native/reference CLI where available; ffmpeg only for decoding, WAV, AIFF, ALAC and Linux WMA; WMAEncodeRS on Windows",
+      "source": "dBpoweramp component list, matching Linux CLI tools and the Windows Media runtime"
     },
     {
       "name": "M4A and M4B AAC encoder",
@@ -232,6 +224,12 @@
       "estimated": true
     },
     {
+      "name": "Ogg Vorbis large picture comment",
+      "group": "encoding",
+      "value": "vorbiscomment -a -c <comment file>",
+      "source": "oggenc -c METADATA_BLOCK_PICTURE=... exceeds the OS argument limit for the 1200x1200 sample cover"
+    },
+    {
       "name": "Opus encoder",
       "group": "encoding",
       "value": "Xiph opusenc / libopus",
@@ -261,14 +259,14 @@
       "name": "WMA encoder on Linux",
       "group": "encoding",
       "value": "ffmpeg wmav2",
-      "note": "no Microsoft encoder is available on Linux"
+      "note": "no Microsoft encoder is available on Linux; surround input is downmixed to stereo"
     },
     {
       "name": "WMA Voice 9 steps",
       "group": "encoding",
       "value": "24 to 64",
       "unit": "kbps",
-      "note": "approximated with WMA 9.2",
+      "note": "approximated with WMA 9.2 on Linux; real Voice profile on Windows",
       "estimated": true
     },
     {
@@ -277,12 +275,6 @@
       "value": "64 to 256",
       "unit": "kbps",
       "estimated": true
-    },
-    {
-      "name": "Speex encoder",
-      "group": "encoding",
-      "value": "reference speexenc (16 kHz mono)",
-      "source": "component Speex.dll at offset 54942921"
     },
     {
       "name": "WMA 9.2 default",
@@ -294,8 +286,22 @@
     {
       "name": "WMA 9.2 Lossless and 10 Professional",
       "group": "encoding",
-      "value": "not built",
-      "source": "no Microsoft encoder on Linux"
+      "value": "built on Windows with WMAEncodeRS; not built on Linux",
+      "source": "MSIVST WMAEncodeRS v0.5.2 uses wmvcore.dll; no Microsoft encoder on Linux"
+    },
+    {
+      "name": "WMA 10 Professional steps",
+      "group": "encoding",
+      "value": "128 to 512",
+      "unit": "kbps",
+      "source": "WMAEncodeRS -c pro -b <kbps>; profile availability depends on the Windows Media runtime"
+    },
+    {
+      "name": "WMA encoder on Windows",
+      "group": "encoding",
+      "value": "WMAEncodeRS.exe v0.5.2",
+      "source": "https://github.com/MSIVST/WMAEncodeRS/releases/tag/v0.5.2; uses wmvcore.dll on Windows 10/11",
+      "note": "MIT licensed; bundled beside audioconvert.exe"
     },
     {
       "name": "speed minimum",
@@ -337,20 +343,6 @@
       "group": "effects",
       "value": 30,
       "unit": "s",
-      "estimated": true
-    },
-    {
-      "name": "speex sample rate",
-      "group": "formats",
-      "value": 16000,
-      "unit": "Hz",
-      "estimated": true
-    },
-    {
-      "name": "speex channels",
-      "group": "formats",
-      "value": 1,
-      "unit": "channel",
       "estimated": true
     },
     {
@@ -432,7 +424,7 @@
       "name": "album art copied with conversions",
       "group": "tags",
       "value": true,
-      "source": "request text (\"copy all metadata ... including album art\"); carried by ffmpeg attached picture for MP3, M4A, M4B, ALAC, WMA, AIFF; Xiph metaflac PICTURE block for FLAC; picture tag for Ogg, Opus, Speex; ID3 chunk for WAV; APE tag for WavPack and Musepack"
+      "source": "request text (\"copy all metadata ... including album art\"); carried by ffmpeg attached picture for MP3, M4A, M4B, ALAC, WMA, AIFF; Xiph metaflac PICTURE block for FLAC; picture tag for Ogg and Opus (Ogg uses vorbiscomment for large art); ID3 chunk for WAV; APE tag for WavPack"
     },
     {
       "name": "metadata copied with conversions",
@@ -444,12 +436,6 @@
       "name": "WavPack encode route",
       "group": "encoding",
       "value": "decode to 16/24-bit WAV, then reference wavpack CLI",
-      "note": "required because the reference CLI takes PCM input"
-    },
-    {
-      "name": "Musepack encode route",
-      "group": "encoding",
-      "value": "decode to 16/24-bit WAV, then reference mpcenc CLI",
       "note": "required because the reference CLI takes PCM input"
     },
     {
@@ -487,6 +473,34 @@
       "group": "controls",
       "value": "user-supplied audioconvert.svg installed as the desktop launcher icon, with a 256x256 PNG fallback and window icon where supported",
       "source": "request text and /home/steven/Documents/audioconvert.svg"
+    },
+    {
+      "name": "removed output formats",
+      "group": "formats",
+      "value": [
+        "Speex",
+        "Monkey's Audio (APE)",
+        "Musepack (MPC)"
+      ],
+      "source": "user request; removed from AUDIO_EXTS, FORMATS, encoder routes, docs, desktop MIME list and Nautilus menu"
+    },
+    {
+      "name": "Windows portable build",
+      "group": "build",
+      "value": "integration/build-windows.sh",
+      "source": "cross-compiles x86_64-pc-windows-gnu and bundles pinned ffmpeg, LAME, FLAC, fdkaac, WavPack, Vorbis, Opus, WMAEncodeRS and Microsoft VC++ runtime tools"
+    },
+    {
+      "name": "Windows bundled encoder dependencies",
+      "group": "build",
+      "value": "libFLAC.dll, libFLAC_dynamic.dll, libogg.dll, libvorbis.dll, libvorbisfile.dll, vcruntime140.dll, vcruntime140_1.dll",
+      "source": "DLL imports of the bundled FLAC/Vorbis tools and WMAEncodeRS; pinned beside audioconvert.exe"
+    },
+    {
+      "name": "Windows tool resolution",
+      "group": "build",
+      "value": "tool beside audioconvert.exe first, then PATH",
+      "source": "external_command() in src/engine.rs"
     }
   ]
 }

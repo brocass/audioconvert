@@ -11,8 +11,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const AUDIO_EXTS: &[&str] = &[
-    "mp3", "flac", "wav", "ogg", "opus", "m4a", "m4b", "aac", "wma", "aif", "aiff", "ape", "wv",
-    "mpc", "spx",
+    "mp3", "flac", "wav", "ogg", "opus", "m4a", "m4b", "aac", "wma", "aif", "aiff", "wv",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -24,13 +23,10 @@ pub enum Enc {
     Ogg,
     Opus,
     Wma,
-    Speex,
     Flac,
     Wav,
     Aiff,
     WavPack,
-    Mpc,
-    None,
 }
 
 #[derive(Clone, Copy)]
@@ -56,7 +52,8 @@ const WMA_KBPS: &[i32] = &[64, 96, 128, 160, 192, 256];
 const FLAC_LEVELS: &[i32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8];
 const WAVPACK_LEVELS: &[i32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8];
 const LOSSY_BPS: &[i32] = &[20, 25, 30, 35, 40, 45, 50];
-const MPC_QUALITIES: &[i32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+#[cfg(target_os = "windows")]
+const WMA_PRO_KBPS: &[i32] = &[128, 160, 192, 256, 384, 512];
 const NONE: &[i32] = &[0];
 
 const MP3_MODES: &[Mode] = &[
@@ -84,17 +81,26 @@ const OPUS_MODES: &[Mode] = &[
     Mode { name: "Constant Bit Rate (CBR)", steps: BITRATES_OPUS, default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
     Mode { name: "Average Bit Rate (ABR)", steps: BITRATES_OPUS, default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Closest match here: constrained variable rate." },
 ];
+#[cfg(target_os = "windows")]
+const WMA_MODES: &[Mode] = &[
+    Mode { name: "Windows Media Audio Voice 9", steps: WMA_VOICE_KBPS, default: 32, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
+    Mode { name: "Windows Media Audio 9.2 Lossless", steps: NONE, default: 0, dropdown: false, available: true, lower: "", higher: "", note: "Lossless needs a compatible Windows Media runtime." },
+    Mode { name: "Windows Media Audio 9.2", steps: WMA_KBPS, default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
+    Mode { name: "Windows Media Audio 10 Professional", steps: WMA_PRO_KBPS, default: 192, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Uses the Windows Media encoder included with Windows." },
+];
+#[cfg(not(target_os = "windows"))]
 const WMA_MODES: &[Mode] = &[
     Mode { name: "Windows Media Audio Voice 9", steps: WMA_VOICE_KBPS, default: 32, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Approximated with Windows Media Audio 9.2 in this version." },
-    Mode { name: "Windows Media Audio 9.2 Lossless", steps: NONE, default: 0, dropdown: false, available: false, lower: "", higher: "", note: "Lossless Windows Media is not in this version." },
-    Mode { name: "Windows Media Audio 9.2", steps: WMA_KBPS, default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "" },
-    Mode { name: "Windows Media Audio 10 Professional", steps: NONE, default: 0, dropdown: false, available: false, lower: "", higher: "", note: "Professional Windows Media is not in this version." },
+    Mode { name: "Windows Media Audio 9.2 Lossless", steps: NONE, default: 0, dropdown: false, available: false, lower: "", higher: "", note: "Lossless Windows Media is not available in this version." },
+    Mode { name: "Windows Media Audio 9.2", steps: WMA_KBPS, default: 128, dropdown: false, available: true, lower: "Smaller file", higher: "Bigger file", note: "Multichannel input is downmixed to stereo." },
+    Mode { name: "Windows Media Audio 10 Professional", steps: NONE, default: 0, dropdown: false, available: false, lower: "", higher: "", note: "Pro is available in the Windows build, which bundles the Microsoft encoder." },
 ];
+#[cfg(target_os = "windows")]
+const WMA_FORMAT_LABEL: &str = "Windows Media Audio 10";
+#[cfg(not(target_os = "windows"))]
+const WMA_FORMAT_LABEL: &str = "Windows Media Audio 9.2";
 const FLAC_MODES: &[Mode] = &[
     Mode { name: "Lossless Encoding", steps: FLAC_LEVELS, default: 5, dropdown: true, available: true, lower: "Level 0 (fastest)", higher: "Level 8 (Highest)", note: "" },
-];
-const MPC_MODES: &[Mode] = &[
-    Mode { name: "Quality", steps: MPC_QUALITIES, default: 5, dropdown: false, available: true, lower: "Smaller file, lower quality", higher: "Bigger file, higher quality", note: "" },
 ];
 
 pub struct Format {
@@ -117,10 +123,7 @@ pub const FORMATS: &[Format] = &[
     Format { label: "WavPack", ext: "wv", enc: Enc::WavPack, available: true, lossy: false, modes: WAVPACK_MODES },
     Format { label: "Ogg Vorbis", ext: "ogg", enc: Enc::Ogg, available: true, lossy: true, modes: OGG_MODES },
     Format { label: "Opus", ext: "opus", enc: Enc::Opus, available: true, lossy: true, modes: OPUS_MODES },
-    Format { label: "Windows Media Audio 10", ext: "wma", enc: Enc::Wma, available: true, lossy: true, modes: WMA_MODES },
-    Format { label: "Speex", ext: "spx", enc: Enc::Speex, available: true, lossy: true, modes: &[] },
-    Format { label: "Monkey's Audio (APE)", ext: "ape", enc: Enc::None, available: false, lossy: false, modes: &[] },
-    Format { label: "Musepack (MPC)", ext: "mpc", enc: Enc::Mpc, available: true, lossy: true, modes: MPC_MODES },
+    Format { label: WMA_FORMAT_LABEL, ext: "wma", enc: Enc::Wma, available: true, lossy: true, modes: WMA_MODES },
 ];
 
 pub fn step_text(fmt: &Format, mode: usize, v: i32) -> String {
@@ -136,18 +139,6 @@ pub fn step_text(fmt: &Format, mode: usize, v: i32) -> String {
         (Enc::M4b, _) => format!("{} kbps", v),
         (Enc::WavPack, 0) => format!("Compression level {}", v),
         (Enc::WavPack, _) => format!("{:.1} bits per sample", v as f32 / 10.0),
-        (Enc::Mpc, _) => {
-            let profile = match v {
-                3 => "thumb",
-                4 => "radio",
-                5 => "standard",
-                6 => "extreme",
-                7 => "insane",
-                8 => "braindead",
-                _ => "custom",
-            };
-            format!("Quality {} ({})", v, profile)
-        }
         (Enc::Ogg, 0) => {
             let idx = (v + 1) as usize;
             format!("Quality {}, about {} kbps average", v, VORBIS_KBPS[idx])
@@ -305,7 +296,7 @@ pub fn collect_audio(path: &Path, out: &mut Vec<PathBuf>) {
 }
 
 pub fn probe(path: &Path) -> Option<Info> {
-    let output = Command::new("ffprobe")
+    let output = external_command("ffprobe")
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .output()
@@ -418,7 +409,7 @@ pub fn apply_pairs(tags: &mut Vec<(String, String)>, pairs: &[(String, String)])
 }
 
 fn image_size(path: &Path) -> Option<(u32, u32)> {
-    let output = Command::new("ffprobe")
+    let output = external_command("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x"])
         .arg(path)
         .output()
@@ -433,7 +424,7 @@ fn image_size(path: &Path) -> Option<(u32, u32)> {
 // The file's own album art, as stored (JPEG or PNG are copied without re-encoding).
 pub fn read_cover(path: &Path, info: &CoverInfo) -> Option<Cover> {
     let raw = matches!(info.codec.as_str(), "mjpeg" | "png");
-    let output = Command::new("ffmpeg")
+    let output = external_command("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
         .args(["-map", "0:v:0", "-frames:v", "1", "-c:v", if raw { "copy" } else { "png" }, "-f", "image2pipe", "-"])
@@ -455,7 +446,7 @@ pub fn cover_from_file(path: &Path) -> Result<Cover, String> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         return Ok(Cover { data: bytes, mime: "image/png", width: w, height: h });
     }
-    let output = Command::new("ffmpeg")
+    let output = external_command("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
         .args(["-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"])
@@ -474,7 +465,7 @@ pub fn cover_png(cover: &Cover) -> Option<Vec<u8>> {
     }
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = TempFile::write(&format!(".ac-view-{}-{}.jpg", std::process::id(), nanos), &cover.data).ok()?;
-    let output = Command::new("ffmpeg")
+    let output = external_command("ffmpeg")
         .args(["-v", "error", "-nostdin", "-i"])
         .arg(&tmp.0)
         .args(["-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"])
@@ -498,7 +489,6 @@ pub fn write_all(path: &Path, tags: &[(String, String)], cover: Option<&Cover>) 
         }
         "wav" => embed_tags(path, Enc::Wav, tags, cover),
         "wv" => embed_tags(path, Enc::WavPack, tags, cover),
-        "mpc" => embed_tags(path, Enc::Mpc, tags, cover),
         "flac" => metaflac_write(path, tags, cover),
         "mp3" => {
             let bytes = fs::read(path).map_err(|e| e.to_string())?;
@@ -565,7 +555,7 @@ fn metaflac_write(path: &Path, tags: &[(String, String)], cover: Option<&Cover>)
 fn run_metaflac(args: &[String], path: &Path) -> Result<(), String> {
     let mut full = args.to_vec();
     full.push(path.to_string_lossy().to_string());
-    let output = Command::new("metaflac")
+    let output = external_command("metaflac")
         .args(&full)
         .output()
         .map_err(|e| format!("metaflac not found: {}", e))?;
@@ -638,7 +628,7 @@ fn remux_tags(path: &Path, ext: &str, tags: &[(String, String)], cover: Option<&
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let tmp = dir.join(format!(".ac-tags-{}", name));
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let block_cover = matches!(ext, "ogg" | "opus" | "spx");
+    let block_cover = matches!(ext, "ogg" | "opus");
     let cover_file = match cover {
         Some(c) if !block_cover => {
             let cext = if c.mime == "image/png" { "png" } else { "jpg" };
@@ -675,7 +665,7 @@ fn remux_tags(path: &Path, ext: &str, tags: &[(String, String)], cover: Option<&
         args.push(format!("{}={}", k, v));
     }
     args.push(tmp.to_string_lossy().to_string());
-    let output = Command::new("ffmpeg")
+    let output = external_command("ffmpeg")
         .args(&args)
         .output()
         .map_err(|e| format!("ffmpeg not found: {}", e))?;
@@ -795,7 +785,10 @@ fn fdkaac_vbr_mode(quality: i32) -> &'static str {
 }
 
 fn uses_native_encoder(enc: Enc) -> bool {
-    matches!(enc, Enc::Mp3 | Enc::Flac | Enc::Aac | Enc::M4b | Enc::Ogg | Enc::Opus | Enc::Speex | Enc::WavPack | Enc::Mpc)
+    if cfg!(target_os = "windows") && enc == Enc::Wma {
+        return true;
+    }
+    matches!(enc, Enc::Mp3 | Enc::Flac | Enc::Aac | Enc::M4b | Enc::Ogg | Enc::Opus | Enc::WavPack)
 }
 
 fn native_encoder_args(
@@ -893,10 +886,8 @@ fn native_encoder_args(
                     }
                 }
             }
-            if let Some(c) = cover {
-                oa.push("-c".into());
-                oa.push(format!("METADATA_BLOCK_PICTURE={}", base64(&picture_block(c))));
-            }
+            // Large picture comments exceed the OS per-argument limit, so
+            // vorbiscomment writes them from a file after encoding.
             oa.push(source);
             Some(("oggenc", oa))
         }
@@ -933,29 +924,6 @@ fn native_encoder_args(
             oa.push(target);
             Some(("opusenc", oa))
         }
-        Enc::Speex => {
-            let mut sa = vec!["--narrowband".to_string(), "--quality".into(), "8".into()];
-            let mut written = Vec::new();
-            for (key, val) in tags {
-                if !val.trim().is_empty() {
-                    for key in vorbis_keys(key) {
-                        if written.iter().any(|k| k == &key) {
-                            continue;
-                        }
-                        written.push(key.clone());
-                        sa.push("--comment".into());
-                        sa.push(format!("{}={}", key, val));
-                    }
-                }
-            }
-            if let Some(c) = cover {
-                sa.push("--comment".into());
-                sa.push(format!("METADATA_BLOCK_PICTURE={}", base64(&picture_block(c))));
-            }
-            sa.push(source);
-            sa.push(target);
-            Some(("speexenc", sa))
-        }
         Enc::WavPack => {
             let mut wa = vec!["-q".to_string(), "--no-threads".to_string()];
             if mode == 0 {
@@ -971,17 +939,28 @@ fn native_encoder_args(
             wa.push(source);
             Some(("wavpack", wa))
         }
-        Enc::Mpc => Some((
-            "mpcenc",
-            vec![
-                "--silent".to_string(),
-                "--overwrite".to_string(),
-                "--quality".into(),
-                format!("{:.1}", value as f32),
-                source,
-                target,
-            ],
-        )),
+        #[cfg(target_os = "windows")]
+        Enc::Wma => {
+            let codec = match mode {
+                0 => "voice",
+                1 => "lossless",
+                2 => "std",
+                _ => "pro",
+            };
+            let mut wa = vec!["-s".into(), "-c".into(), codec.into()];
+            if mode != 1 {
+                wa.extend(["-b".into(), value.to_string()]);
+            }
+            for (key, val) in tags {
+                if !val.trim().is_empty() {
+                    wa.push("--tag".into());
+                    wa.push(format!("{}={}", key, val));
+                }
+            }
+            wa.push(source);
+            wa.push(target);
+            Some(("WMAEncodeRS.exe", wa))
+        }
         _ => None,
     }
 }
@@ -1011,7 +990,6 @@ fn codec_args(fmt: &Format, mode: usize, value: i32, kbps: u32, bits: u32) -> Ve
             v(&["-c:a", "libopus", "-vbr", vbr, "-b:a", &kb(value)])
         }
         (Enc::Wma, _) => v(&["-c:a", "wmav2", "-b:a", &kb(value)]),
-        (Enc::Speex, _) => v(&["-c:a", "libspeex"]),
         (Enc::Flac, _) => {
             let mut args = if bits >= 24 {
                 v(&["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"])
@@ -1025,8 +1003,6 @@ fn codec_args(fmt: &Format, mode: usize, value: i32, kbps: u32, bits: u32) -> Ve
         (Enc::Wav, _) => v(&["-c:a", if bits >= 24 { "pcm_s24le" } else { "pcm_s16le" }]),
         (Enc::Aiff, _) => v(&["-c:a", if bits >= 24 { "pcm_s24be" } else { "pcm_s16be" }]),
         (Enc::WavPack, _) => v(&["-c:a", "wavpack", "-compression_level", &val]),
-        (Enc::Mpc, _) => Vec::new(),
-        (Enc::None, _) => Vec::new(),
     }
 }
 
@@ -1034,7 +1010,6 @@ fn muxer_args(enc: Enc) -> Vec<String> {
     let f = match enc {
         Enc::Aac | Enc::M4b | Enc::Alac => "ipod",
         Enc::Wma => "asf",
-        Enc::Speex => "ogg",
         _ => return Vec::new(),
     };
     vec!["-f".into(), f.into()]
@@ -1071,6 +1046,22 @@ fn filters(opts: &Options, info: Option<&Info>) -> Vec<String> {
         out.push(format!("atempo={:.4}", sp));
     }
     out
+}
+
+/// Resolve a bundled tool beside the executable on Windows. The installer on
+/// Linux puts the tools on PATH instead, so other platforms use normal lookup.
+fn external_command(name: &str) -> Command {
+    if cfg!(target_os = "windows") {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) {
+            for candidate in [name.to_string(), format!("{}.exe", name)] {
+                let path = dir.join(candidate);
+                if path.is_file() {
+                    return Command::new(path);
+                }
+            }
+        }
+    }
+    Command::new(name)
 }
 
 struct TempFile(PathBuf);
@@ -1300,11 +1291,11 @@ pub fn embed_tags(path: &Path, enc: Enc, tags: &[(String, String)], cover: Optio
             let riff = (bytes.len() - 8) as u32;
             bytes[4..8].copy_from_slice(&riff.to_le_bytes());
         }
-        Enc::WavPack | Enc::Mpc => {
+        Enc::WavPack => {
             strip_ape(&mut bytes);
             bytes.extend(ape_tag(tags, cover));
         }
-        _ => return Err("tags are only embedded in WAV, WavPack and MPC files".into()),
+        _ => return Err("tags are only embedded in WAV and WavPack files".into()),
     }
     write_replace(path, &bytes)
 }
@@ -1353,18 +1344,43 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
     } else {
         None
     };
+    let ogg_picture_file = if fmt.enc == Enc::Ogg {
+        match cover.as_ref() {
+            Some(c) => {
+                let comment = format!("METADATA_BLOCK_PICTURE={}", base64(&picture_block(c)));
+                Some(TempFile::write(
+                    &format!(".ac-picture-{}-{}", std::process::id(), nanos),
+                    comment.as_bytes(),
+                )?)
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
 
     let (mut sample_rate, mut channels) = (opts.sample_rate, opts.channels);
-    if fmt.enc == Enc::Speex {
-        sample_rate = 16000;
-        channels = 1;
-    }
     // LAME only encodes mono or stereo. ffmpeg's libmp3lame downmixed
     // multichannel input automatically; do the same for the standalone CLI.
     if fmt.enc == Enc::Mp3 && channels == 0 {
         let source_channels = info.map(|i| i.channels).unwrap_or(2);
         if source_channels > 2 {
             channels = 2;
+        }
+    }
+    // WMA 9.2 and Voice only accept one or two channels and 44.1/48 kHz.
+    // Downmix surround input instead of failing the conversion. WMA 10 Pro
+    // and Lossless on Windows keep the original layout through WMAEncodeRS.
+    let downmix_wma = fmt.enc == Enc::Wma
+        && (cfg!(not(target_os = "windows")) || mode == 0 || mode == 2);
+    if downmix_wma {
+        if cfg!(target_os = "windows") && mode == 0 {
+            channels = 1;
+        } else if channels == 0 || channels > 2 {
+            channels = 2;
+        }
+        if sample_rate == 0 || sample_rate > 48000 {
+            sample_rate = 48000;
         }
     }
     let source_bits = info.map(|i| i.bits).unwrap_or(0);
@@ -1412,7 +1428,7 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
     } else {
         None
     };
-    let stage_bits = if matches!(fmt.enc, Enc::Mp3 | Enc::Speex) { 16 } else { bits };
+    let stage_bits = if fmt.enc == Enc::Mp3 { 16 } else { bits };
     let codec = if wav_stage.is_some() {
         vec!["-c:a".to_string(), if stage_bits >= 24 { "pcm_s24le".to_string() } else { "pcm_s16le".to_string() }]
     } else {
@@ -1428,7 +1444,7 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
     };
     args.push(target.to_string_lossy().to_string());
 
-    let mut output = Command::new("ffmpeg").args(&args).output().map_err(|e| format!("ffmpeg not found: {}", e))?;
+    let mut output = external_command("ffmpeg").args(&args).output().map_err(|e| format!("ffmpeg not found: {}", e))?;
     if let (Some(stage), true) = (&wav_stage, output.status.success()) {
         let (tool, native_args) = native_encoder_args(
             fmt,
@@ -1442,10 +1458,20 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
             &tmp,
         )
         .expect("a WAV stage means this format has a native encoder");
-        output = Command::new(tool)
+        output = external_command(tool)
             .args(&native_args)
             .output()
             .map_err(|e| format!("{} encoder not found: {}", tool, e))?;
+    }
+    if output.status.success() {
+        if let Some(cf) = &ogg_picture_file {
+            output = external_command("vorbiscomment")
+                .args(["-a", "-c"])
+                .arg(&cf.0)
+                .arg(&tmp)
+                .output()
+                .map_err(|e| format!("vorbiscomment not found: {}", e))?;
+        }
     }
     if !output.status.success() {
         if opts.delete_on_error {
@@ -1459,7 +1485,13 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
                 let _ = fs::rename(c, final_path.with_extension("wvc"));
             }
         }
-        let fallback = if fmt.enc == Enc::Mp3 { "lame failed" } else { "encoder failed" };
+        let fallback = if fmt.enc == Enc::Mp3 {
+            "lame failed"
+        } else if fmt.enc == Enc::Ogg && ogg_picture_file.is_some() {
+            "vorbiscomment failed"
+        } else {
+            "encoder failed"
+        };
         return Err(last_line_or(&output.stderr, fallback));
     }
     fs::rename(&tmp, &final_path).map_err(|e| {
@@ -1476,9 +1508,11 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
         })?;
     }
 
-    // oggenc, opusenc and speexenc write Vorbis comments and pictures during
-    // encoding; remuxing them through ffmpeg here would only add a Lavf tag.
-    if !matches!(fmt.enc, Enc::Ogg | Enc::Opus | Enc::Speex) {
+    // oggenc and opusenc write Vorbis comments and pictures during encoding;
+    // remuxing them through ffmpeg here would only add a Lavf tag.
+    let tags_written_by_encoder = matches!(fmt.enc, Enc::Ogg | Enc::Opus)
+        || (cfg!(target_os = "windows") && fmt.enc == Enc::Wma);
+    if !tags_written_by_encoder {
         write_all(&final_path, &tags, cover.as_ref())?;
     }
 
@@ -1582,14 +1616,14 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let cover = dir.join("cover.png");
         let src = dir.join("01 - Artist One - Song Name.mp3");
-        let ok = Command::new("ffmpeg")
+        let ok = external_command("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=200x200", "-frames:v", "1"])
             .arg(&cover)
             .status()
             .unwrap()
             .success();
         assert!(ok);
-        let ok = Command::new("ffmpeg")
+        let ok = external_command("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-i"])
             .arg(&cover)
             .args([
@@ -1615,11 +1649,11 @@ mod tests {
             assert_eq!(value_of(&got.tags, "title"), "Hello", "{} lost the title", f.label);
             assert_eq!(value_of(&got.tags, "artist"), "Band", "{} lost the artist", f.label);
             if f.ext == "flac" {
-                let vendor = Command::new("metaflac").args(["--show-vendor-tag"]).arg(&out).output().unwrap();
+                let vendor = external_command("metaflac").args(["--show-vendor-tag"]).arg(&out).output().unwrap();
                 assert!(vendor.status.success());
                 let vendor = String::from_utf8_lossy(&vendor.stdout);
                 assert!(vendor.contains("reference libFLAC"), "FLAC vendor: {}", vendor);
-                let raw = Command::new("metaflac").args(["--export-tags-to=-"]).arg(&out).output().unwrap();
+                let raw = external_command("metaflac").args(["--export-tags-to=-"]).arg(&out).output().unwrap();
                 assert!(raw.status.success());
                 let raw = String::from_utf8_lossy(&raw.stdout);
                 assert!(
@@ -1656,7 +1690,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let src = dir.join("01 - Artist One - Song Name.wav");
-        let ok = Command::new("ffmpeg")
+        let ok = external_command("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "2", "-ar", "44100"])
             .arg(&src)
             .status()
@@ -1689,7 +1723,7 @@ mod tests {
                         let raw = fs::read(&out).unwrap();
                         assert!(raw.starts_with(b"ID3"), "free format MP3 lost its ID3 tag");
                         let decoded = out.with_extension("wav");
-                        let ok = Command::new("lame")
+                        let ok = external_command("lame")
                             .args(["--silent", "--decode"])
                             .arg(&out)
                             .arg(&decoded)
@@ -1736,13 +1770,13 @@ mod tests {
         opts.out_dir = Some(dir.join("flac"));
         let out = convert_one(&src, Some(&before), &opts).unwrap();
 
-        let vendor = Command::new("metaflac").args(["--show-vendor-tag"]).arg(&out).output().unwrap();
+        let vendor = external_command("metaflac").args(["--show-vendor-tag"]).arg(&out).output().unwrap();
         assert!(vendor.status.success());
         assert!(
             String::from_utf8_lossy(&vendor.stdout).contains("reference libFLAC"),
             "FLAC was not written by the Xiph encoder"
         );
-        let raw = Command::new("metaflac").args(["--export-tags-to=-"]).arg(&out).output().unwrap();
+        let raw = external_command("metaflac").args(["--export-tags-to=-"]).arg(&out).output().unwrap();
         assert!(raw.status.success());
         let raw = String::from_utf8_lossy(&raw.stdout);
         for expected in [
@@ -1812,5 +1846,73 @@ mod tests {
         let m = match_pattern("{track} - {artist} - {title}", "01 - Artist One - Song Name").unwrap();
         assert_eq!(m.get("title").unwrap(), "Song Name");
         assert_eq!(m.get("artist").unwrap(), "Artist One");
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn wma_downmixes_multichannel_input() {
+        let dir = std::env::temp_dir().join("audioconvert-wma-downmix-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("surround.wav");
+        let ok = external_command("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "6", "-ar", "48000"])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let info = probe(&src).unwrap();
+        assert_eq!(info.channels, 6);
+        let format = FORMATS.iter().position(|f| f.enc == Enc::Wma).unwrap();
+        let mut opts = Options::default();
+        opts.format = format;
+        opts.out_dir = Some(dir.join("out"));
+        let out = convert_one(&src, Some(&info), &opts).unwrap();
+        let got = probe(&out).unwrap();
+        assert_eq!(got.channels, 2, "WMA 9.2 should downmix 5.1 to stereo");
+        assert!(got.duration > 1.5);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn wma_converts_real_multichannel_sample() {
+        let Ok(sample) = std::env::var("AUDIOCONVERT_SAMPLE_M4A") else { return };
+        let dir = std::env::temp_dir().join("audioconvert-wma-sample-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("sample.m4a");
+        fs::copy(&sample, &src).unwrap();
+        let info = probe(&src).unwrap();
+        if info.channels <= 2 {
+            return;
+        }
+        let format = FORMATS.iter().position(|f| f.enc == Enc::Wma).unwrap();
+        let mut opts = Options::default();
+        opts.format = format;
+        opts.out_dir = Some(dir.join("out"));
+        let out = convert_one(&src, Some(&info), &opts).unwrap();
+        let got = probe(&out).unwrap();
+        assert_eq!(got.channels, 2);
+        assert!(got.duration > 1.5);
+    }
+
+    #[test]
+    fn ogg_keeps_large_album_art() {
+        let Ok(sample) = std::env::var("AUDIOCONVERT_SAMPLE_M4A") else { return };
+        let dir = std::env::temp_dir().join("audioconvert-ogg-art-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("sample.m4a");
+        fs::copy(&sample, &src).unwrap();
+        let info = probe(&src).unwrap();
+        assert!(info.cover.is_some(), "the test sample needs embedded art");
+        let format = FORMATS.iter().position(|f| f.ext == "ogg").unwrap();
+        let mut opts = Options::default();
+        opts.format = format;
+        opts.out_dir = Some(dir.join("out"));
+        let out = convert_one(&src, Some(&info), &opts).unwrap();
+        let got = probe(&out).unwrap();
+        assert!(got.cover.is_some(), "Ogg Vorbis lost the large album art");
     }
 }

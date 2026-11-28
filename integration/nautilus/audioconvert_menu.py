@@ -9,22 +9,20 @@ from gi.repository import GObject, Nautilus
 APP = "audioconvert"
 AUDIO_EXTS = (
     ".mp3", ".flac", ".wav", ".ogg", ".opus", ".m4a", ".m4b", ".aac", ".wma",
-    ".aif", ".aiff", ".ape", ".wv", ".mpc", ".spx",
+    ".aif", ".aiff", ".wv",
 )
-FORMAT_LABELS = [
-    "MP3",
-    "WAV",
-    "FLAC",
-    "AIFF",
-    "M4A (AAC)",
-    "M4B (audio book)",
-    "Apple Lossless (ALAC)",
-    "WavPack",
-    "Ogg Vorbis",
-    "Opus",
-    "Windows Media Audio",
-    "Speex",
-    "Musepack (MPC)",
+FORMATS = [
+    ("MP3", "mp3"),
+    ("WAV", "wav"),
+    ("FLAC", "flac"),
+    ("AIFF", "aiff"),
+    ("M4A (AAC)", "m4a"),
+    ("M4B (audio book)", "m4b"),
+    ("Apple Lossless (ALAC)", "alac"),
+    ("WavPack", "wv"),
+    ("Ogg Vorbis", "ogg"),
+    ("Opus", "opus"),
+    ("Windows Media Audio", "wma"),
 ]
 
 
@@ -44,13 +42,13 @@ class AudioConvertMenu(GObject.GObject, Nautilus.MenuProvider):
         top = Nautilus.MenuItem(name="AudioConvert::ConvertTo", label="Convert to", tip="Convert with AudioConvert")
         sub = Nautilus.Menu()
         top.set_submenu(sub)
-        for label in FORMAT_LABELS:
+        for label, key in FORMATS:
             item = Nautilus.MenuItem(
-                name="AudioConvert::Convert::" + label.replace(" ", "_"),
+                name="AudioConvert::Convert::" + key,
                 label=label,
                 tip="Convert the selected files to " + label,
             )
-            item.connect("activate", self._convert, label, paths)
+            item.connect("activate", self._convert, key, paths)
             sub.append_item(item)
 
         tags = Nautilus.MenuItem(name="AudioConvert::EditIDTags", label="Edit ID Tags", tip="Edit the tags of the selected files")
