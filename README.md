@@ -19,7 +19,7 @@ AudioConvert copies all readable metadata and embedded album art when converting
 - Tag editor lists every tag in a file and shows album art details.
 - Drag files or folders from the file manager onto the main panel to add them; the drop area highlights while files are hovering over it.
 - Format, quality levels, effects and output choices are saved between runs in `~/.config/audioconvert/settings.json` (or `%APPDATA%/AudioConvert/settings.json` on Windows).
-- The interface uses the bundled Inter font — the same face as Tag:Rename — and opens with a square window sized to fit the screen.
+- The interface uses the bundled Inter font — the same face as Tag:Rename — and opens at 936×861, matching the measured default window. The window remains resizable.
 - One worker per logical CPU core.
 - Nautilus right-click integration.
 

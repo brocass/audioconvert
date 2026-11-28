@@ -114,8 +114,10 @@ fn make_preview(ctx: &egui::Context, cover: &Cover) -> Option<egui::TextureHandl
     Some(ctx.load_texture("album-art", color, egui::TextureOptions::default()))
 }
 
-// The default window is square, and Inter is the same face Tag:Rename uses.
-const WINDOW_SIZE: f32 = 900.0;
+// Default inner size, measured from the window currently open on the desktop.
+// Inter is the same face Tag:Rename uses.
+const WINDOW_WIDTH: f32 = 936.0;
+const WINDOW_HEIGHT: f32 = 861.0;
 const SETTINGS_FILE: &str = "settings.json";
 
 fn font_definitions() -> egui::FontDefinitions {
@@ -629,13 +631,12 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.screenshot_step(ctx);
-        // Some compositors ignore or clamp the initial size hint. Reapply the
-        // largest square that fits for a few frames so the default sticks.
+        // XWayland can resize the window just after it is mapped. Reassert the
+        // default on the first frames, before the user can resize it, so the
+        // requested size is the one that actually appears.
         self.ticks += 1;
-        if self.ticks >= 10 && self.ticks <= 60 {
-            let rect = ctx.screen_rect();
-            let side = rect.width().min(rect.height()).max(600.0);
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::splat(side)));
+        if self.ticks <= 10 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(WINDOW_WIDTH, WINDOW_HEIGHT)));
         }
         self.poll();
         self.poll_picker(ctx);
@@ -1244,7 +1245,7 @@ fn main() -> eframe::Result<()> {
     let screenshot_mode = shot.is_some();
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([WINDOW_SIZE, WINDOW_SIZE])
+        .with_inner_size([WINDOW_WIDTH, WINDOW_HEIGHT])
         .with_min_inner_size([600.0, 600.0])
         .with_title("AudioConvert")
         .with_app_id("audioconvert");

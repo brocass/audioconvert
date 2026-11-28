@@ -119,7 +119,7 @@ Each format with modes has a mode list (the request's own names) and a slider. T
 - Playlist: writes "playlist.m3u8" next to the converted files. Source: "Playlist Writer.dll" offset 54937880; file name estimated.
 - Audio files accepted: mp3, flac, wav, ogg, opus, m4a, m4b, aac, wma, aif, aiff, ape, wv, mpc, spx.
 - Drag and drop: `raw.dropped_files` from egui feeds the same `add_paths` routine as the pickers. winit 0.30 has no Wayland implementation of `DroppedFile`, so on Linux the X11 backend is forced when `DISPLAY` is present (XWayland under Hyprland works). Pure Wayland sessions keep the Wayland backend and use the pickers.
-- Window and font: 900×900 default inner size, reapplied as the largest square that fits the screen for the first frames because some compositors resize the window after it is mapped; Inter Regular and SemiBold are bundled and installed as the proportional/monospace face.
+- Window and font: 936×861 default inner size, reapplied on the first frames because XWayland can resize the window just after it is mapped; it stays resizable afterwards. Inter Regular and SemiBold are bundled and installed as the proportional/monospace face.
 - Settings: every field of `Options` plus output-directory text, tag-from-file-name and the MP3 Advanced panel state are written to `settings.json` in the user config directory and restored on the next launch.
 
 ## Command line (used by the file manager menu)
