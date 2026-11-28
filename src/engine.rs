@@ -243,7 +243,12 @@ impl Default for Options {
         Options {
             enc: FORMATS
                 .iter()
-                .map(|f| f.modes.first().map(|m| (0, m.default)).unwrap_or((0, 0)))
+                .map(|f| {
+                    // Some Windows Media runtimes expose no Voice profiles at
+                    // all, so default to the broadly available 9.2 profile.
+                    let mode = if f.enc == Enc::Wma { 2 } else { 0 };
+                    f.modes.get(mode).map(|m| (mode, m.default)).unwrap_or((0, 0))
+                })
                 .collect(),
             format: 0,
             bitrate_kbps: 256,
@@ -934,9 +939,19 @@ fn native_encoder_args(
                     wa.push("-c".into());
                 }
             }
-            wa.push("-o".into());
-            wa.push(target);
-            wa.push(source);
+            // The Windows wavpack build has no -o flag and takes the output
+            // as a trailing positional argument. The Unix build requires -o.
+            #[cfg(target_os = "windows")]
+            {
+                wa.push(source);
+                wa.push(target);
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                wa.push("-o".into());
+                wa.push(target);
+                wa.push(source);
+            }
             Some(("wavpack", wa))
         }
         #[cfg(target_os = "windows")]
@@ -1050,18 +1065,34 @@ fn filters(opts: &Options, info: Option<&Info>) -> Vec<String> {
 
 /// Resolve a bundled tool beside the executable on Windows. The installer on
 /// Linux puts the tools on PATH instead, so other platforms use normal lookup.
+/// Console encoders must not open a console window under the Windows GUI.
 fn external_command(name: &str) -> Command {
-    if cfg!(target_os = "windows") {
-        if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) {
-            for candidate in [name.to_string(), format!("{}.exe", name)] {
-                let path = dir.join(candidate);
-                if path.is_file() {
-                    return Command::new(path);
-                }
+    #[cfg(target_os = "windows")]
+    fn new_command(name: &str) -> Command {
+        let mut command = if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) {
+            let bundled = [name.to_string(), format!("{}.exe", name)]
+                .iter()
+                .map(|candidate| dir.join(candidate))
+                .find(|path| path.is_file());
+            match bundled {
+                Some(path) => Command::new(path),
+                None => Command::new(name),
             }
-        }
+        } else {
+            Command::new(name)
+        };
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
     }
-    Command::new(name)
+
+    #[cfg(not(target_os = "windows"))]
+    fn new_command(name: &str) -> Command {
+        Command::new(name)
+    }
+
+    new_command(name)
 }
 
 struct TempFile(PathBuf);
@@ -1371,15 +1402,17 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
     // WMA 9.2 and Voice only accept one or two channels and 44.1/48 kHz.
     // Downmix surround input instead of failing the conversion. WMA 10 Pro
     // and Lossless on Windows keep the original layout through WMAEncodeRS.
-    let downmix_wma = fmt.enc == Enc::Wma
-        && (cfg!(not(target_os = "windows")) || mode == 0 || mode == 2);
-    if downmix_wma {
-        if cfg!(target_os = "windows") && mode == 0 {
+    // The reference oggenc CLI likewise only accepts mono/stereo PCM.
+    let downmix_stereo = (fmt.enc == Enc::Wma
+        && (cfg!(not(target_os = "windows")) || mode == 0 || mode == 2))
+        || fmt.enc == Enc::Ogg;
+    if downmix_stereo {
+        if fmt.enc == Enc::Wma && cfg!(target_os = "windows") && mode == 0 {
             channels = 1;
         } else if channels == 0 || channels > 2 {
             channels = 2;
         }
-        if sample_rate == 0 || sample_rate > 48000 {
+        if fmt.enc == Enc::Wma && (sample_rate == 0 || sample_rate > 48000) {
             sample_rate = 48000;
         }
     }
@@ -1586,6 +1619,26 @@ mod tests {
     #[test]
     fn mp3_default_quality_is_q3() {
         assert_eq!(Options::default().mp3_quality, 3);
+    }
+
+    #[test]
+    fn no_output_directory_keeps_the_file_beside_the_source() {
+        let dir = std::env::temp_dir().join(format!("audioconvert-default-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("track.wav");
+        assert!(external_command("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1"])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success());
+        let mut opts = Options::default();
+        opts.format = FORMATS.iter().position(|f| f.ext == "flac").unwrap();
+        assert!(opts.out_dir.is_none());
+        let out = convert_one(&src, None, &opts).unwrap();
+        assert_eq!(out.parent(), Some(dir.as_path()));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1894,6 +1947,65 @@ mod tests {
         let out = convert_one(&src, Some(&info), &opts).unwrap();
         let got = probe(&out).unwrap();
         assert_eq!(got.channels, 2);
+        assert!(got.duration > 1.5);
+    }
+
+    #[test]
+    fn wavpack_cli_uses_positional_input_and_output() {
+        let format = FORMATS.iter().find(|f| f.ext == "wv").unwrap();
+        let (tool, args) = native_encoder_args(
+            format,
+            0,
+            5,
+            &Options::default(),
+            &[],
+            None,
+            None,
+            Path::new("in.wav"),
+            Path::new("out.wv"),
+        )
+        .unwrap();
+        assert_eq!(tool, "wavpack");
+        #[cfg(target_os = "windows")]
+        {
+            assert!(!args.iter().any(|a| a == "-o"), "Windows wavpack has no -o flag: {:?}", args);
+            assert_eq!(&args[args.len() - 2..], &["in.wav".to_string(), "out.wv".to_string()]);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert_eq!(&args[args.len() - 3..], &["-o".to_string(), "out.wv".to_string(), "in.wav".to_string()]);
+        }
+    }
+
+    #[test]
+    fn default_wma_profile_is_supported_by_modern_runtimes() {
+        let format = FORMATS.iter().find(|f| f.enc == Enc::Wma).unwrap();
+        let (mode, _) = Options::default().enc_setting(FORMATS.iter().position(|f| f.ext == format.ext).unwrap());
+        assert_eq!(mode, 2, "WMA 9.2 should be the default; Voice is not always exposed");
+    }
+
+    #[test]
+    fn ogg_downmixes_multichannel_input() {
+        let dir = std::env::temp_dir().join("audioconvert-ogg-downmix-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("surround.wav");
+        let ok = external_command("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-ac", "6", "-ar", "48000"])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let info = probe(&src).unwrap();
+        assert_eq!(info.channels, 6);
+        let format = FORMATS.iter().position(|f| f.ext == "ogg").unwrap();
+        let mut opts = Options::default();
+        opts.format = format;
+        opts.out_dir = Some(dir.join("out"));
+        let out = convert_one(&src, Some(&info), &opts).unwrap();
+        let got = probe(&out).unwrap();
+        assert_eq!(got.channels, 2, "oggenc only accepts mono/stereo PCM");
         assert!(got.duration > 1.5);
     }
 

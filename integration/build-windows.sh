@@ -90,8 +90,15 @@ mingw_kernel32="$("$windows_cc" -print-file-name=libkernel32.a)"
 mingw_lib_dir="$(cd "$(dirname "$mingw_kernel32")" && pwd)"
 # GNU ld can leave some MinGW auto-import IAT slots outside their import
 # descriptor, which makes Windows jump into the hint/name table before main().
-# Auto-import emits the slots; fix-pe-autoimport.py adds the matching names.
-export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--enable-auto-import"
+# Ask for those slots so fix-pe-autoimport.py can add the matching names.
+# Linkers such as Zig's lld handle auto-import themselves and reject the flag.
+probe_dir="$(mktemp -d)"
+if printf 'int dummy;\n' | "$windows_cc" -x c - -shared -nostdlib -Wl,--enable-auto-import -o "$probe_dir/probe.dll" >/dev/null 2>&1; then
+  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--enable-auto-import"
+else
+  echo "Linker handles MinGW auto-import natively"
+fi
+rm -rf "$probe_dir"
 "$cargo" build --release --manifest-path "$root/Cargo.toml" --target x86_64-pc-windows-gnu
 
 app_exe="$target/x86_64-pc-windows-gnu/release/audioconvert.exe"
@@ -114,7 +121,11 @@ cp "$work/extract/ffmpeg/ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe" "$payloa
 cp "$work/extract/ffmpeg/ffmpeg-master-latest-win64-gpl/bin/ffprobe.exe" "$payload/"
 unzip -p "$vendor/ffmpeg.zip" 'ffmpeg-master-latest-win64-gpl/LICENSE.txt' > "$payload/licenses/ffmpeg-LICENSE.txt"
 
-cp "$vendor/lame.exe" "$payload/lame.exe"
+# The upstream lame.exe is a self-extracting 7z archive, not the encoder.
+7z x -y -bso0 -o"$work/extract/lame" "$vendor/lame.exe" >/dev/null
+cp "$work/extract/lame/x64/lame.exe" "$payload/lame.exe"
+cp "$work/extract/lame/x64/libmpg123-0.dll" "$payload/libmpg123-0.dll"
+cp "$work/extract/lame/Readme.md" "$payload/licenses/lame-Readme.md"
 unzip -qo "$vendor/fdkaac.zip" -d "$work/extract/fdk"
 cp "$work/extract/fdk/fdkaac.exe" "$payload/fdkaac.exe"
 
@@ -162,7 +173,8 @@ beside `audioconvert.exe`; the app resolves them there before looking on PATH.
 
 - FFmpeg and ffprobe (master win64 GPL build): decoding, WAV/AIFF/ALAC, media
   inspection. GPL v2 or later; full license in `licenses/ffmpeg-LICENSE.txt`.
-- LAME: MP3 encoder. LGPL v2.1 or later.
+- LAME (Chocobo1 x64 build): MP3 encoder with its libmpg123-0.dll. LGPL v2.1
+  or later; see `licenses/lame-Readme.md`.
 - fdkaac 1.0.5 (RareWares build): M4A/M4B AAC encoder. FDK AAC has separate
   patent and licensing considerations; check local requirements before
   redistribution.
