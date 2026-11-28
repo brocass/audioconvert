@@ -4,8 +4,10 @@ mod tags;
 use eframe::egui;
 use egui::{Color32, RichText};
 use engine::{Event, Info, Options, FORMATS, SAMPLE_RATES};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,6 +114,146 @@ fn make_preview(ctx: &egui::Context, cover: &Cover) -> Option<egui::TextureHandl
     Some(ctx.load_texture("album-art", color, egui::TextureOptions::default()))
 }
 
+// The default window is square, and Inter is the same face Tag:Rename uses.
+const WINDOW_SIZE: f32 = 900.0;
+const SETTINGS_FILE: &str = "settings.json";
+
+fn font_definitions() -> egui::FontDefinitions {
+    use egui::{FontData, FontDefinitions, FontFamily};
+    use std::sync::Arc;
+
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "inter".into(),
+        Arc::new(FontData::from_static(include_bytes!("../fonts/Inter-Regular.ttf"))),
+    );
+    fonts.font_data.insert(
+        "inter_semibold".into(),
+        Arc::new(FontData::from_static(include_bytes!("../fonts/Inter-SemiBold.ttf"))),
+    );
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        if let Some(list) = fonts.families.get_mut(&family) {
+            list.insert(0, "inter".into());
+        }
+    }
+    fonts.families.insert(
+        FontFamily::Name("semibold".into()),
+        vec!["inter_semibold".into(), "inter".into()],
+    );
+    fonts
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
+}
+
+fn config_file(name: &str) -> Option<PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("audioconvert_test_{}_{}", name, std::process::id())));
+    }
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("APPDATA")
+            .or_else(|| std::env::var_os("LOCALAPPDATA"))
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
+            })?;
+        Some(base.join("AudioConvert").join(name))
+    }
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(base.join("audioconvert").join(name))
+    }
+}
+
+// Everything the user can change in the UI is kept here so a restart comes
+// back with the same format, quality levels, effects and output options.
+#[derive(Clone, Serialize, Deserialize)]
+struct Settings {
+    opts: Options,
+    tag_pattern_on: bool,
+    out_dir_text: String,
+    show_mp3_advanced: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            opts: Options::default(),
+            tag_pattern_on: false,
+            out_dir_text: String::new(),
+            show_mp3_advanced: false,
+        }
+    }
+}
+
+impl Settings {
+    fn load() -> Self {
+        let Some(path) = config_file(SETTINGS_FILE) else {
+            return Self::default();
+        };
+        Self::load_from(&path).unwrap_or_default()
+    }
+
+    fn load_from(path: &Path) -> Option<Self> {
+        let text = fs::read_to_string(path).ok()?;
+        let mut settings: Self = serde_json::from_str(&text).ok()?;
+        settings.sanitize();
+        Some(settings)
+    }
+
+    fn save(&self) {
+        if let Some(path) = config_file(SETTINGS_FILE) {
+            self.save_to(&path);
+        }
+    }
+
+    fn save_to(&self, path: &Path) {
+        if let Some(dir) = path.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(path, text);
+        }
+    }
+
+    fn sanitize(&mut self) {
+        let defaults = Options::default();
+        if self.opts.format >= FORMATS.len() {
+            self.opts.format = 0;
+        }
+        if self.opts.enc.len() != defaults.enc.len() {
+            self.opts.enc = defaults.enc;
+        }
+        self.opts.bitrate_kbps = self.opts.bitrate_kbps.clamp(32, 320);
+        self.opts.mp3_quality = self.opts.mp3_quality.clamp(0, 9);
+        self.opts.channels = self.opts.channels.clamp(0, 2);
+        if !matches!(self.opts.bit_depth, 16 | 24) {
+            self.opts.bit_depth = 0;
+        }
+        self.opts.fade_in = self.opts.fade_in.clamp(0.0, 30.0);
+        self.opts.fade_out = self.opts.fade_out.clamp(0.0, 30.0);
+        self.opts.trim_start = self.opts.trim_start.clamp(0.0, 600.0);
+        self.opts.trim_end = self.opts.trim_end.clamp(0.0, 3600.0);
+        self.opts.speed = self.opts.speed.clamp(0.25, 4.0);
+        self.opts.out_dir = if self.out_dir_text.trim().is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(self.out_dir_text.trim()))
+        };
+        if self.opts.tag_pattern.as_ref().map(|p| p.trim().is_empty()).unwrap_or(true) {
+            self.opts.tag_pattern = None;
+            self.tag_pattern_on = false;
+        }
+    }
+}
+
 enum Action {
     Convert(Vec<usize>, usize),
     EditTags(Vec<usize>),
@@ -148,23 +290,28 @@ struct App {
     pending_tags: bool,
     show_mp3_advanced: bool,
     picker: Option<PickerFuture>,
+    saved_settings: String,
+    ticks: u32,
 }
 
 impl App {
     fn new(files: Vec<PathBuf>, format_key: Option<String>, screenshot: Option<PathBuf>, edit_tags: bool) -> Self {
-        let mut opts = Options::default();
+        let mut settings = Settings::load();
         let convert_now = format_key.is_some();
         if let Some(key) = format_key {
             if let Some(i) = FORMATS.iter().position(|f| f.label.eq_ignore_ascii_case(&key) || f.ext == key) {
-                opts.format = i;
+                settings.opts.format = i;
             }
         }
+        let saved_settings = serde_json::to_string(&settings).unwrap_or_default();
+        settings.save();
+        let opts = settings.opts.clone();
         let mut app = App {
             tracks: Vec::new(),
             selected: BTreeSet::new(),
             opts,
-            tag_pattern_on: false,
-            out_dir_text: String::new(),
+            tag_pattern_on: settings.tag_pattern_on,
+            out_dir_text: settings.out_dir_text,
             log: vec!["Ready. Add files or folders, or drop them here.".into()],
             running: false,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -178,8 +325,10 @@ impl App {
             shot_requested: false,
             pending_start: false,
             pending_tags: edit_tags,
-            show_mp3_advanced: false,
+            show_mp3_advanced: settings.show_mp3_advanced,
             picker: None,
+            saved_settings,
+            ticks: 0,
         };
         app.add_paths(files);
         if convert_now && !app.tracks.is_empty() {
@@ -480,6 +629,14 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.screenshot_step(ctx);
+        // Some compositors ignore or clamp the initial size hint. Reapply the
+        // largest square that fits for a few frames so the default sticks.
+        self.ticks += 1;
+        if self.ticks >= 10 && self.ticks <= 60 {
+            let rect = ctx.screen_rect();
+            let side = rect.width().min(rect.height()).max(600.0);
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::splat(side)));
+        }
         self.poll();
         self.poll_picker(ctx);
         if self.running {
@@ -679,8 +836,15 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.tracks.is_empty() {
+                let hovered = ctx.input(|i| !i.raw.hovered_files.is_empty());
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("Drop audio files or folders here, or use Add files / Add folder.").color(Color32::GRAY));
+                    let text = if hovered {
+                        "Release to add these audio files or folders"
+                    } else {
+                        "Drop audio files or folders here, or use Add files / Add folder."
+                    };
+                    let color = if hovered { Color32::from_rgb(120, 200, 255) } else { Color32::GRAY };
+                    ui.label(RichText::new(text).color(color).strong());
                 });
                 return;
             }
@@ -972,6 +1136,30 @@ impl eframe::App for App {
                 self.show_info = false;
             }
         }
+
+        let mut opts = self.opts.clone();
+        opts.out_dir = if self.out_dir_text.trim().is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(self.out_dir_text.trim()))
+        };
+        opts.tag_pattern = if self.tag_pattern_on {
+            Some(self.tag_pattern_text())
+        } else {
+            None
+        };
+        let current = Settings {
+            opts,
+            tag_pattern_on: self.tag_pattern_on,
+            out_dir_text: self.out_dir_text.clone(),
+            show_mp3_advanced: self.show_mp3_advanced,
+        };
+        if let Ok(text) = serde_json::to_string(&current) {
+            if text != self.saved_settings {
+                current.save();
+                self.saved_settings = text;
+            }
+        }
     }
 }
 
@@ -1056,8 +1244,8 @@ fn main() -> eframe::Result<()> {
     let screenshot_mode = shot.is_some();
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1120.0, 720.0])
-        .with_min_inner_size([760.0, 480.0])
+        .with_inner_size([WINDOW_SIZE, WINDOW_SIZE])
+        .with_min_inner_size([600.0, 600.0])
         .with_title("AudioConvert")
         .with_app_id("audioconvert");
     if screenshot_mode {
@@ -1080,11 +1268,25 @@ fn main() -> eframe::Result<()> {
             builder.with_activate_ignoring_other_apps(false);
         }));
     }
+    // winit has no Wayland drag-and-drop support, so a Wayland window never
+    // receives the dropped-file events egui needs. X11 (including XWayland)
+    // does. Prefer X11 when it is available, but stay on Wayland if there is
+    // no DISPLAY so the app still starts on pure Wayland sessions.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_some() && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            builder.with_x11();
+        }));
+    }
 
     eframe::run_native(
         "AudioConvert",
         options,
-        Box::new(move |_cc| Ok(Box::new(App::new(files, format, shot, edit_tags)))),
+        Box::new(move |cc| {
+            install_fonts(&cc.egui_ctx);
+            Ok(Box::new(App::new(files, format, shot, edit_tags)))
+        }),
     )
 }
 
@@ -1101,5 +1303,71 @@ mod tests {
         assert_eq!(label_for("ALBUMARTIST"), "Album Artist");
         assert_eq!(label_for("TRACKNUMBER"), "Track");
         assert_eq!(label_for("Custom Field"), "Custom Field");
+    }
+
+    #[test]
+    fn inter_font_is_the_default_face() {
+        let fonts = font_definitions();
+        assert!(fonts.font_data.contains_key("inter"));
+        assert!(fonts.font_data.contains_key("inter_semibold"));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            assert_eq!(fonts.families[&family].first().map(String::as_str), Some("inter"));
+        }
+    }
+
+    #[test]
+    fn settings_round_trip_keeps_quality_and_output() {
+        let path = std::env::temp_dir().join(format!("audioconvert-settings-test-{}.json", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let mut settings = Settings::default();
+        settings.opts.format = 4;
+        settings.opts.mp3_quality = 8;
+        settings.opts.enc[0] = (2, 17);
+        settings.opts.fade_in = 2.5;
+        settings.out_dir_text = "/tmp/ac-out".into();
+        settings.tag_pattern_on = true;
+        settings.opts.tag_pattern = Some("{artist} - {title}".into());
+        settings.save_to(&path);
+
+        let loaded = Settings::load_from(&path).unwrap();
+        assert_eq!(loaded.opts.format, 4);
+        assert_eq!(loaded.opts.mp3_quality, 8);
+        assert_eq!(loaded.opts.enc[0], (2, 17));
+        assert_eq!(loaded.opts.fade_in, 2.5);
+        assert_eq!(loaded.out_dir_text, "/tmp/ac-out");
+        assert_eq!(loaded.opts.out_dir, Some(PathBuf::from("/tmp/ac-out")));
+        assert!(loaded.tag_pattern_on);
+        assert_eq!(loaded.opts.tag_pattern.as_deref(), Some("{artist} - {title}"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn settings_sanitize_repairs_bad_values() {
+        let path = std::env::temp_dir().join(format!("audioconvert-settings-bad-test-{}.json", std::process::id()));
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value["opts"]["format"] = serde_json::json!(999);
+        value["opts"]["enc"] = serde_json::json!([]);
+        value["opts"]["bitrate_kbps"] = serde_json::json!(9999);
+        value["opts"]["channels"] = serde_json::json!(9);
+        value["opts"]["bit_depth"] = serde_json::json!(7);
+        value["opts"]["fade_in"] = serde_json::json!(-4.0);
+        value["opts"]["fade_out"] = serde_json::json!(50.0);
+        value["opts"]["trim_end"] = serde_json::json!(9999.0);
+        value["opts"]["speed"] = serde_json::json!(99.0);
+        value["opts"]["mp3_quality"] = serde_json::json!(42);
+        fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let settings = Settings::load_from(&path).unwrap();
+        assert_eq!(settings.opts.format, 0);
+        assert_eq!(settings.opts.enc.len(), FORMATS.len());
+        assert_eq!(settings.opts.bitrate_kbps, 320);
+        assert_eq!(settings.opts.channels, 2);
+        assert_eq!(settings.opts.bit_depth, 0);
+        assert_eq!(settings.opts.fade_in, 0.0);
+        assert_eq!(settings.opts.fade_out, 30.0);
+        assert_eq!(settings.opts.trim_end, 3600.0);
+        assert_eq!(settings.opts.speed, 4.0);
+        assert_eq!(settings.opts.mp3_quality, 9);
+        let _ = fs::remove_file(&path);
     }
 }

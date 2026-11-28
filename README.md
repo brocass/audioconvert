@@ -17,8 +17,13 @@ AudioConvert copies all readable metadata and embedded album art when converting
 - Copies all text tags the source exposes, including MusicBrainz and ReplayGain fields.
 - Copies embedded album art to every supported output format.
 - Tag editor lists every tag in a file and shows album art details.
+- Drag files or folders from the file manager onto the main panel to add them; the drop area highlights while files are hovering over it.
+- Format, quality levels, effects and output choices are saved between runs in `~/.config/audioconvert/settings.json` (or `%APPDATA%/AudioConvert/settings.json` on Windows).
+- The interface uses the bundled Inter font — the same face as Tag:Rename — and opens with a square window sized to fit the screen.
 - One worker per logical CPU core.
 - Nautilus right-click integration.
+
+On Linux, AudioConvert prefers the X11/XWayland backend when `DISPLAY` is available: the windowing library used by `eframe` cannot deliver file-drop events on Wayland. On a Wayland-only session without X11, the app still runs normally, but use **Add files…** / **Add folder…** instead of dragging.
 
 ## Requirements
 

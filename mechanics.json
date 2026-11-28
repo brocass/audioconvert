@@ -451,6 +451,30 @@
       "group": "encoding",
       "value": "decode to 16/24-bit WAV, then reference mpcenc CLI",
       "note": "required because the reference CLI takes PCM input"
+    },
+    {
+      "name": "drag and drop files or folders",
+      "group": "controls",
+      "value": "files dropped onto the main panel are added through the same routine as Add files / Add folder",
+      "note": "winit 0.30 has no Wayland DroppedFile support; the X11 backend is used when DISPLAY is present"
+    },
+    {
+      "name": "settings persistence",
+      "group": "controls",
+      "value": "all conversion options, output directory, tag-from-file-name and advanced panel state saved to settings.json in the user config directory",
+      "source": "request to retain changed values such as quality levels after restarting"
+    },
+    {
+      "name": "interface font",
+      "group": "controls",
+      "value": "bundled Inter Regular and SemiBold, same face as Tag:Rename",
+      "source": "request text"
+    },
+    {
+      "name": "default window shape",
+      "group": "controls",
+      "value": "square, sized to the largest square that fits the screen",
+      "source": "request text"
     }
   ]
 }

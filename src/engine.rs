@@ -1,4 +1,5 @@
 use crate::tags::{self, Cover, HIDDEN_KEYS};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -216,7 +217,7 @@ pub struct Info {
     pub cover: Option<CoverInfo>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Options {
     pub format: usize,
     pub bitrate_kbps: u32,
