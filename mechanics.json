@@ -479,8 +479,14 @@
     {
       "name": "dark/light theme toggle",
       "group": "controls",
-      "value": "sun/moon button in the top-right switches egui dark and light visuals and is saved in settings.json",
+      "value": "sun/moon button in the top-right switches egui dark and light visuals and is saved in settings.json; uses the Unicode glyphs ☀ and 🌙, both covered by egui's bundled NotoEmoji fallback",
       "source": "request text"
+    },
+    {
+      "name": "application icon",
+      "group": "controls",
+      "value": "user-supplied audioconvert.svg installed as the desktop launcher icon, with a 256x256 PNG fallback and window icon where supported",
+      "source": "request text and /home/steven/Documents/audioconvert.svg"
     }
   ]
 }

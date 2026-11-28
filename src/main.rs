@@ -157,6 +157,19 @@ fn apply_theme(ctx: &egui::Context, dark_mode: bool) {
     });
 }
 
+#[cfg(not(target_os = "linux"))]
+fn window_icon() -> egui::viewport::IconData {
+    let icon = image::load_from_memory(include_bytes!("../icons/audioconvert.png"))
+        .expect("bundled app icon should decode")
+        .to_rgba8();
+    let (width, height) = icon.dimensions();
+    egui::viewport::IconData {
+        rgba: icon.into_raw(),
+        width,
+        height,
+    }
+}
+
 fn config_file(name: &str) -> Option<PathBuf> {
     if cfg!(test) {
         return Some(std::env::temp_dir().join(format!("audioconvert_test_{}_{}", name, std::process::id())));
@@ -1192,13 +1205,10 @@ fn theme_button(ui: &mut egui::Ui, dark_mode: bool) -> egui::Response {
     let (icon, tooltip) = if dark_mode {
         ("☀", "Switch to light theme")
     } else {
-        ("☾", "Switch to dark theme")
+        ("🌙", "Switch to dark theme")
     };
-    ui.add(
-        egui::Button::new(RichText::new(icon).size(18.0))
-            .min_size(egui::vec2(28.0, 24.0)),
-    )
-    .on_hover_text(tooltip)
+    ui.add(egui::Button::new(RichText::new(icon).size(18.0)).min_size(egui::vec2(28.0, 24.0)))
+        .on_hover_text(tooltip)
 }
 
 fn mode_panel(ui: &mut egui::Ui, fmt: &engine::Format, setting: &mut (usize, i32)) {
@@ -1286,6 +1296,10 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([600.0, 600.0])
         .with_title("AudioConvert")
         .with_app_id("audioconvert");
+    #[cfg(not(target_os = "linux"))]
+    {
+        viewport = viewport.with_icon(window_icon());
+    }
     if screenshot_mode {
         viewport = viewport.with_active(false);
     }
@@ -1343,6 +1357,12 @@ mod tests {
         assert_eq!(label_for("ALBUMARTIST"), "Album Artist");
         assert_eq!(label_for("TRACKNUMBER"), "Track");
         assert_eq!(label_for("Custom Field"), "Custom Field");
+    }
+
+    #[test]
+    fn app_icon_decodes() {
+        let icon = image::load_from_memory(include_bytes!("../icons/audioconvert.png")).unwrap().to_rgba8();
+        assert_eq!(icon.dimensions(), (256, 256));
     }
 
     #[test]

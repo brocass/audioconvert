@@ -21,6 +21,7 @@ AudioConvert copies all readable metadata and embedded album art when converting
 - Format, quality levels, effects and output choices are saved between runs in `~/.config/audioconvert/settings.json` (or `%APPDATA%/AudioConvert/settings.json` on Windows).
 - The interface uses the bundled Inter font — the same face as Tag:Rename — and opens at 936×861, matching the measured default window. The window remains resizable.
 - A sun/moon button in the top-right switches between dark and light themes; the choice is saved with the other settings.
+- The bundled `A` icon is installed as the desktop launcher icon and used as the window icon on platforms that support it.
 - One worker per logical CPU core.
 - Nautilus right-click integration.
 

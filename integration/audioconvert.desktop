@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AudioConvert
+Comment=Batch audio converter and tag editor
+Exec=/home/steven/.local/bin/audioconvert %F
+Icon=audioconvert
+Terminal=false
+Categories=AudioVideo;Audio;Converter;
+MimeType=audio/mpeg;audio/flac;audio/x-wav;audio/ogg;audio/opus;audio/mp4;audio/x-m4a;audio/x-ms-wma;audio/aiff;audio/x-ape;audio/x-wavpack;audio/x-musepack;audio/x-speex;
+StartupWMClass=audioconvert
