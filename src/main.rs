@@ -5,7 +5,7 @@ mod tags;
 
 use eframe::egui;
 use egui::{Color32, RichText};
-use engine::{Event, Info, Options, FORMATS, SAMPLE_RATES};
+use engine::{Enc, Event, Info, Options, FORMATS, SAMPLE_RATES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -21,9 +21,41 @@ use tags::Cover;
 #[derive(Clone)]
 enum Status {
     Waiting,
-    Converting,
-    Done(PathBuf),
-    Failed(String),
+    Converting {
+        core: usize,
+        progress: f32,
+        stage: &'static str,
+    },
+    Done {
+        core: usize,
+        path: PathBuf,
+    },
+    Failed {
+        core: usize,
+        message: String,
+    },
+}
+
+impl Status {
+    // Progress value, status text, bar color and whether it should animate.
+    fn view(&self) -> (f32, String, Color32, bool) {
+        match self {
+            Status::Waiting => (0.0, "waiting".into(), Color32::GRAY, false),
+            Status::Converting { core, progress, stage } => {
+                let label = format!("core {} · {} · {}%", core, stage, (progress * 100.0).round() as u32);
+                (progress.clamp(0.0, 1.0), label, Color32::from_rgb(90, 160, 240), true)
+            }
+            Status::Done { core, path } => {
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let label = if *core == 0 { format!("done → {}", name) } else { format!("core {} · done → {}", core, name) };
+                (1.0, label, Color32::from_rgb(70, 170, 90), false)
+            }
+            Status::Failed { core, message } => {
+                let label = if *core == 0 { format!("failed: {}", message) } else { format!("core {} · failed: {}", core, message) };
+                (1.0, label, Color32::from_rgb(215, 80, 80), false)
+            }
+        }
+    }
 }
 
 struct Track {
@@ -121,6 +153,11 @@ fn make_preview(ctx: &egui::Context, cover: &Cover) -> Option<egui::TextureHandl
 const WINDOW_WIDTH: f32 = 936.0;
 const WINDOW_HEIGHT: f32 = 861.0;
 const SETTINGS_FILE: &str = "settings.json";
+const CURRENT_FORMAT_ORDER: u32 = 2;
+
+fn legacy_format_order() -> u32 {
+    1
+}
 
 fn font_definitions() -> egui::FontDefinitions {
     use egui::{FontData, FontDefinitions, FontFamily};
@@ -203,6 +240,32 @@ fn default_dark_mode() -> bool {
     true
 }
 
+// CLI keys accept an extension, a full label or a label prefix. `m4a` keeps its
+// historical meaning (AAC) now that ALAC sorts before it in the format list;
+// `alac` selects Apple Lossless explicitly.
+fn format_index_for_key(key: &str) -> Option<usize> {
+    let key = key.trim().to_ascii_lowercase();
+    if key.is_empty() {
+        return None;
+    }
+    if key == "alac" || key == "apple lossless" {
+        return FORMATS.iter().position(|f| f.enc == Enc::Alac);
+    }
+    if key == "aac" {
+        return FORMATS.iter().position(|f| f.enc == Enc::Aac);
+    }
+    if let Some(i) = FORMATS.iter().position(|f| {
+        let label = f.label.to_ascii_lowercase();
+        label == key || label.starts_with(&format!("{} ", key))
+    }) {
+        return Some(i);
+    }
+    FORMATS
+        .iter()
+        .position(|f| f.ext.eq_ignore_ascii_case(&key) && f.enc != Enc::Alac)
+        .or_else(|| FORMATS.iter().position(|f| f.ext.eq_ignore_ascii_case(&key)))
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
     opts: Options,
@@ -211,6 +274,8 @@ struct Settings {
     show_mp3_advanced: bool,
     #[serde(default = "default_dark_mode")]
     dark_mode: bool,
+    #[serde(default = "legacy_format_order")]
+    format_order: u32,
 }
 
 impl Default for Settings {
@@ -221,6 +286,7 @@ impl Default for Settings {
             out_dir_text: String::new(),
             show_mp3_advanced: false,
             dark_mode: default_dark_mode(),
+            format_order: CURRENT_FORMAT_ORDER,
         }
     }
 }
@@ -257,6 +323,10 @@ impl Settings {
 
     fn sanitize(&mut self) {
         let defaults = Options::default();
+        if self.format_order < CURRENT_FORMAT_ORDER {
+            engine::migrate_legacy_format_order(&mut self.opts);
+            self.format_order = CURRENT_FORMAT_ORDER;
+        }
         if self.opts.format >= FORMATS.len() {
             self.opts.format = 0;
         }
@@ -332,7 +402,7 @@ impl App {
         let mut settings = Settings::load();
         let convert_now = format_key.is_some();
         if let Some(key) = format_key {
-            if let Some(i) = FORMATS.iter().position(|f| f.label.eq_ignore_ascii_case(&key) || f.ext == key) {
+            if let Some(i) = format_index_for_key(&key) {
                 settings.opts.format = i;
             }
         }
@@ -440,16 +510,39 @@ impl App {
         }
         for ev in events {
             match ev {
-                Event::Started(i) => self.tracks[i].status = Status::Converting,
+                Event::Started { index, core } => {
+                    self.tracks[index].status = Status::Converting {
+                        core,
+                        progress: 0.04,
+                        stage: "starting",
+                    };
+                }
+                Event::Progress { index, core, progress, stage } => {
+                    if let Status::Converting { core: active_core, progress: current, stage: active_stage } =
+                        &mut self.tracks[index].status
+                    {
+                        *active_core = core;
+                        *active_stage = stage;
+                        *current = progress.max(*current);
+                    }
+                }
                 Event::Finished(i, Ok(path)) => {
                     self.finished += 1;
                     self.log.push(format!("Done: {}", path.display()));
-                    self.tracks[i].status = Status::Done(path);
+                    let core = match &self.tracks[i].status {
+                        Status::Converting { core, .. } => *core,
+                        _ => 0,
+                    };
+                    self.tracks[i].status = Status::Done { core, path };
                 }
                 Event::Finished(i, Err(msg)) => {
                     self.finished += 1;
                     self.log.push(format!("Failed: {} ({})", self.tracks[i].path.display(), msg));
-                    self.tracks[i].status = Status::Failed(msg);
+                    let core = match &self.tracks[i].status {
+                        Status::Converting { core, .. } => *core,
+                        _ => 0,
+                    };
+                    self.tracks[i].status = Status::Failed { core, message: msg };
                 }
                 Event::AllDone => {
                     self.running = false;
@@ -899,17 +992,17 @@ impl eframe::App for App {
                     let t = &self.tracks[i];
                     let name = t.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     let codec = t.info.as_ref().map(|inf| inf.codec.clone()).unwrap_or_default();
-                    let status = match &t.status {
-                        Status::Waiting => "waiting".to_string(),
-                        Status::Converting => "converting…".to_string(),
-                        Status::Done(p) => format!("done → {}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
-                        Status::Failed(e) => format!("failed: {}", e),
-                    };
-                    let row = ui.horizontal(|ui| {
-                        let resp = ui.selectable_label(is_sel, RichText::new(&name));
-                        ui.label(RichText::new(format!("{}  ·  {}", codec, status)).color(Color32::GRAY).small());
-                        resp
-                    });
+                    let (progress, status, fill, animate) = t.status.view();
+                    let row = egui::Frame::group(ui.style())
+                        .inner_margin(egui::Margin::symmetric(10, 7))
+                        .outer_margin(egui::Margin::symmetric(0, 3))
+                        .show(ui, |ui| {
+                            let resp = ui.selectable_label(is_sel, RichText::new(&name));
+                            ui.add_space(1.0);
+                            ui.label(RichText::new(format!("{}  ·  {}", codec, status)).color(Color32::GRAY).small());
+                            ui.add(egui::ProgressBar::new(progress).desired_height(6.0).fill(fill).animate(animate));
+                            resp
+                        });
                     let resp = row.inner;
                     if resp.clicked() {
                         let ctrl = ctx.input(|i| i.modifiers.ctrl);
@@ -1193,6 +1286,7 @@ impl eframe::App for App {
             out_dir_text: self.out_dir_text.clone(),
             show_mp3_advanced: self.show_mp3_advanced,
             dark_mode: self.dark_mode,
+            format_order: CURRENT_FORMAT_ORDER,
         };
         if let Ok(text) = serde_json::to_string(&current) {
             if text != self.saved_settings {
@@ -1393,6 +1487,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn format_keys_resolve_to_the_expected_encoder() {
+        assert_eq!(FORMATS[format_index_for_key("m4a").unwrap()].enc, Enc::Aac);
+        assert_eq!(FORMATS[format_index_for_key("alac").unwrap()].enc, Enc::Alac);
+        assert_eq!(FORMATS[format_index_for_key("MP3").unwrap()].enc, Enc::Mp3);
+        assert_eq!(FORMATS[format_index_for_key("M4B (audio book)").unwrap()].enc, Enc::M4b);
+    }
+
+    #[test]
+    fn converting_status_shows_core_and_progress() {
+        let status = Status::Converting { core: 3, progress: 0.42, stage: "processing" };
+        let (progress, text, _, animate) = status.view();
+        assert!((progress - 0.42).abs() < 0.001);
+        assert!(text.contains("core 3"));
+        assert!(text.contains("42%"));
+        assert!(animate);
+    }
+
+    #[test]
     fn canonical_vorbis_keys_get_friendly_labels() {
         assert_eq!(label_for("MUSICBRAINZ_ALBUMTYPE"), "MusicBrainz Album Type");
         assert_eq!(label_for("RELEASETYPE"), "MusicBrainz Album Type");
@@ -1423,10 +1535,11 @@ mod tests {
     fn settings_round_trip_keeps_quality_and_output() {
         let path = std::env::temp_dir().join(format!("audioconvert-settings-test-{}.json", std::process::id()));
         let _ = fs::remove_file(&path);
+        let mp3 = FORMATS.iter().position(|f| f.enc == Enc::Mp3).unwrap();
         let mut settings = Settings::default();
-        settings.opts.format = 4;
+        settings.opts.format = mp3;
         settings.opts.mp3_quality = 8;
-        settings.opts.enc[0] = (2, 17);
+        settings.opts.enc[mp3] = (2, 17);
         settings.opts.fade_in = 2.5;
         settings.out_dir_text = "/tmp/ac-out".into();
         settings.tag_pattern_on = true;
@@ -1435,15 +1548,36 @@ mod tests {
         settings.save_to(&path);
 
         let loaded = Settings::load_from(&path).unwrap();
-        assert_eq!(loaded.opts.format, 4);
+        assert_eq!(loaded.opts.format, mp3);
         assert_eq!(loaded.opts.mp3_quality, 8);
-        assert_eq!(loaded.opts.enc[0], (2, 17));
+        assert_eq!(loaded.opts.enc[mp3], (2, 17));
         assert_eq!(loaded.opts.fade_in, 2.5);
         assert_eq!(loaded.out_dir_text, "/tmp/ac-out");
         assert_eq!(loaded.opts.out_dir, Some(PathBuf::from("/tmp/ac-out")));
         assert!(loaded.tag_pattern_on);
         assert_eq!(loaded.opts.tag_pattern.as_deref(), Some("{artist} - {title}"));
         assert!(!loaded.dark_mode);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn old_numeric_format_settings_are_migrated() {
+        let path = std::env::temp_dir().join(format!("audioconvert-legacy-settings-{}.json", std::process::id()));
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value.as_object_mut().unwrap().remove("format_order");
+        value["opts"]["format"] = serde_json::json!(0); // MP3 in the old order.
+        let mut old_enc = vec![(0usize, 0i32); FORMATS.len()];
+        old_enc[0] = (2, 17); // MP3's quality in the old order.
+        value["opts"]["enc"] = serde_json::to_value(old_enc).unwrap();
+        fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+
+        let settings = Settings::load_from(&path).unwrap();
+        let mp3 = FORMATS.iter().position(|f| f.enc == Enc::Mp3).unwrap();
+        let wav = FORMATS.iter().position(|f| f.enc == Enc::Wav).unwrap();
+        assert_eq!(settings.format_order, CURRENT_FORMAT_ORDER);
+        assert_eq!(settings.opts.format, mp3);
+        assert_eq!(settings.opts.enc[mp3], (2, 17));
+        assert_eq!(settings.opts.enc[wav], (0, 0));
         let _ = fs::remove_file(&path);
     }
 

@@ -8,13 +8,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration as StdDuration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const AUDIO_EXTS: &[&str] = &[
     "mp3", "flac", "wav", "ogg", "opus", "m4a", "m4b", "aac", "wma", "aif", "aiff", "wv",
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Enc {
     Mp3,
     Aac,
@@ -112,19 +112,57 @@ pub struct Format {
     pub modes: &'static [Mode],
 }
 
+// Kept in alphabetical order by label; both the Convert To dropdown and the
+// right-click menu iterate this table directly, so they stay sorted too.
 pub const FORMATS: &[Format] = &[
-    Format { label: "MP3 (LAME)", ext: "mp3", enc: Enc::Mp3, available: true, lossy: true, modes: MP3_MODES },
-    Format { label: "WAV", ext: "wav", enc: Enc::Wav, available: true, lossy: false, modes: &[] },
-    Format { label: "FLAC", ext: "flac", enc: Enc::Flac, available: true, lossy: false, modes: FLAC_MODES },
     Format { label: "AIFF", ext: "aiff", enc: Enc::Aiff, available: true, lossy: false, modes: &[] },
+    Format { label: "Apple Lossless (ALAC)", ext: "m4a", enc: Enc::Alac, available: true, lossy: false, modes: &[] },
+    Format { label: "FLAC", ext: "flac", enc: Enc::Flac, available: true, lossy: false, modes: FLAC_MODES },
     Format { label: "M4A (AAC)", ext: "m4a", enc: Enc::Aac, available: true, lossy: true, modes: &[] },
     Format { label: "M4B (audio book)", ext: "m4b", enc: Enc::M4b, available: true, lossy: true, modes: M4B_MODES },
-    Format { label: "Apple Lossless (ALAC)", ext: "m4a", enc: Enc::Alac, available: true, lossy: false, modes: &[] },
-    Format { label: "WavPack", ext: "wv", enc: Enc::WavPack, available: true, lossy: false, modes: WAVPACK_MODES },
+    Format { label: "MP3 (LAME)", ext: "mp3", enc: Enc::Mp3, available: true, lossy: true, modes: MP3_MODES },
     Format { label: "Ogg Vorbis", ext: "ogg", enc: Enc::Ogg, available: true, lossy: true, modes: OGG_MODES },
     Format { label: "Opus", ext: "opus", enc: Enc::Opus, available: true, lossy: true, modes: OPUS_MODES },
+    Format { label: "WAV", ext: "wav", enc: Enc::Wav, available: true, lossy: false, modes: &[] },
+    Format { label: "WavPack", ext: "wv", enc: Enc::WavPack, available: true, lossy: false, modes: WAVPACK_MODES },
     Format { label: WMA_FORMAT_LABEL, ext: "wma", enc: Enc::Wma, available: true, lossy: true, modes: WMA_MODES },
 ];
+
+// The order used by settings written before the list was alphabetized. Used
+// only to migrate old numeric `format` and `enc` indexes on load.
+const LEGACY_FORMAT_ORDER: [Enc; 11] = [
+    Enc::Mp3,
+    Enc::Wav,
+    Enc::Flac,
+    Enc::Aiff,
+    Enc::Aac,
+    Enc::M4b,
+    Enc::Alac,
+    Enc::WavPack,
+    Enc::Ogg,
+    Enc::Opus,
+    Enc::Wma,
+];
+
+pub fn migrate_legacy_format_order(opts: &mut Options) {
+    let old_format = opts.format;
+    let old_enc = std::mem::take(&mut opts.enc);
+    if old_enc.len() == LEGACY_FORMAT_ORDER.len() {
+        opts.enc = FORMATS
+            .iter()
+            .map(|fmt| {
+                let old = LEGACY_FORMAT_ORDER.iter().position(|enc| *enc == fmt.enc).unwrap_or(0);
+                old_enc[old]
+            })
+            .collect();
+    } else {
+        opts.enc = Options::default().enc;
+    }
+    opts.format = LEGACY_FORMAT_ORDER
+        .get(old_format)
+        .and_then(|enc| FORMATS.iter().position(|f| f.enc == *enc))
+        .unwrap_or(0);
+}
 
 pub fn step_text(fmt: &Format, mode: usize, v: i32) -> String {
     let m = fmt.modes[mode];
@@ -274,7 +312,13 @@ impl Default for Options {
 }
 
 pub enum Event {
-    Started(usize),
+    Started { index: usize, core: usize },
+    Progress {
+        index: usize,
+        core: usize,
+        progress: f32,
+        stage: &'static str,
+    },
     Finished(usize, Result<PathBuf, String>),
     AllDone,
 }
@@ -1555,13 +1599,47 @@ fn convert_one(input: &Path, info: Option<&Info>, opts: &Options) -> Result<Path
     Ok(final_path)
 }
 
+// Keep a per-track progress bar moving while a worker is inside an encoder.
+// Encoding time varies by format, so this is an estimate based on the source
+// duration; Finished always replaces it with the real outcome.
+fn progress_reporter(tx: Sender<Event>, index: usize, core: usize, duration: f32) -> (Arc<AtomicBool>, thread::JoinHandle<()>) {
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = Arc::clone(&stop);
+    let expected = if duration > 0.0 {
+        (duration / 3.0).clamp(2.0, 45.0)
+    } else {
+        30.0
+    };
+    let handle = thread::spawn(move || {
+        let started = Instant::now();
+        loop {
+            if thread_stop.load(Ordering::SeqCst) {
+                break;
+            }
+            thread::sleep(StdDuration::from_millis(200));
+            if thread_stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let fraction = (started.elapsed().as_secs_f32() / expected).min(1.0);
+            let progress = (0.04 + fraction * 0.91).min(0.95);
+            if tx
+                .send(Event::Progress { index, core, progress, stage: "processing" })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    (stop, handle)
+}
+
 pub fn run_batch(jobs: Vec<(usize, PathBuf, Option<Info>)>, opts: Options, cancel: Arc<AtomicBool>, tx: Sender<Event>) {
     thread::spawn(move || {
         let queue = Arc::new(Mutex::new(jobs.into_iter().collect::<VecDeque<_>>()));
         let outputs = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let workers = thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
         let mut handles = Vec::new();
-        for _ in 0..workers {
+        for core in 1..=workers {
             let queue = Arc::clone(&queue);
             let outputs = Arc::clone(&outputs);
             let cancel = Arc::clone(&cancel);
@@ -1573,8 +1651,12 @@ pub fn run_batch(jobs: Vec<(usize, PathBuf, Option<Info>)>, opts: Options, cance
                 }
                 let job = queue.lock().unwrap().pop_front();
                 let Some((idx, path, info)) = job else { break };
-                let _ = tx.send(Event::Started(idx));
+                let duration = info.as_ref().map(|i| i.duration).unwrap_or(0.0);
+                let _ = tx.send(Event::Started { index: idx, core });
+                let (stop_progress, progress_handle) = progress_reporter(tx.clone(), idx, core, duration);
                 let result = convert_one(&path, info.as_ref(), &opts);
+                stop_progress.store(true, Ordering::SeqCst);
+                let _ = progress_handle.join();
                 if let Ok(out) = &result {
                     outputs.lock().unwrap().push(out.clone());
                 }
@@ -1603,6 +1685,14 @@ pub fn run_batch(jobs: Vec<(usize, PathBuf, Option<Info>)>, opts: Options, cance
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn format_list_is_alphabetical() {
+        let labels = FORMATS.iter().map(|f| f.label.to_ascii_lowercase()).collect::<Vec<_>>();
+        let mut sorted = labels.clone();
+        sorted.sort();
+        assert_eq!(labels, sorted);
+    }
 
     fn edit(path: &Path, pairs: &[(String, String)]) {
         let info = probe(path).unwrap();
@@ -1725,9 +1815,10 @@ mod tests {
         let got = probe(&out).unwrap();
         assert!(got.cover.is_some(), "trimmed MP3 lost the album art");
         assert!(got.duration > 0.8 && got.duration < 1.2, "trim length {}", got.duration);
-        for (i, name) in [(1usize, "tagme.wav"), (7usize, "tagme.wv")] {
+        for (enc, ext, name) in [(Enc::Wav, "wav", "tagme.wav"), (Enc::WavPack, "wv", "tagme.wv")] {
+            let i = FORMATS.iter().position(|f| f.enc == enc).unwrap();
             let target = dir.join(name);
-            fs::copy(dir.join(format!("out{}", i)).join(src.file_name().unwrap()).with_extension(if i == 1 { "wav" } else { "wv" }), &target).unwrap();
+            fs::copy(dir.join(format!("out{}", i)).join(src.file_name().unwrap()).with_extension(ext), &target).unwrap();
             edit(&target, &[pair("title", "Edited"), pair("album_artist", "Band")]);
             let got = probe(&target).unwrap();
             assert_eq!(value_of(&got.tags, "title"), "Edited", "{} title edit", name);
@@ -1878,7 +1969,11 @@ mod tests {
         for (k, v) in &before.tags {
             println!("{}: {}", k, v);
         }
-        for format in [0usize, 4] {
+        let formats = [Enc::Mp3, Enc::Aac]
+            .iter()
+            .map(|enc| FORMATS.iter().position(|f| f.enc == *enc).unwrap())
+            .collect::<Vec<_>>();
+        for format in formats {
             let mut opts = Options::default();
             opts.format = format;
             opts.out_dir = Some(dir.join(format!("out{}", format)));

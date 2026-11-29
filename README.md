@@ -13,7 +13,9 @@ AudioConvert copies all readable metadata and embedded album art when converting
 - WavPack supports Lossless, Lossy and Lossless & Lossy (correction file) modes; hybrid conversions write a matching `.wvc` file beside the `.wv` file.
 - On Linux, WAV, AIFF, Apple Lossless and Windows Media Audio use ffmpeg: WAV/AIFF are plain PCM, ffmpeg's ALAC is the Apple reference implementation, and no Microsoft WMA encoder is available there. The Linux format is labelled **Windows Media Audio 9.2**; multichannel input is downmixed to stereo and WMA Voice 9 is approximated with WMA 9.2.
 - On Windows, the bundled `WMAEncodeRS.exe` uses the Windows Media runtime (`wmvcore.dll`) and exposes WMA Voice 9, WMA 9.2, WMA 9.2 Lossless and real WMA 10 Professional. Standard and Voice modes downmix surround input; Pro and Lossless keep the source layout when the runtime supports it.
+- The **Convert to** dropdown and right-click **Convert to** menu list formats alphabetically.
 - Per-format encoder modes and sliders.
+- Each track has its own subtle box with a live status bar showing its worker core and progress while encoding.
 - Copies all text tags the source exposes, including MusicBrainz and ReplayGain fields.
 - Copies embedded album art to every supported output format.
 - Tag editor lists every tag in a file and shows album art details.
