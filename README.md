@@ -2,7 +2,7 @@
 
 A batch audio converter and tag editor for Linux and Windows, built with Rust and `eframe`.
 
-AudioConvert copies all readable metadata and embedded album art when converting, runs one conversion worker per CPU core, and adds `Convert to` / `Edit ID Tags` entries to the Nautilus file manager.
+AudioConvert copies all readable metadata and embedded album art when converting, runs one conversion worker per CPU core, and adds file-manager context menus: `Convert to` / `Edit ID Tags` on Nautilus and `Add to AudioConvert` on Windows Explorer.
 
 ## Features
 
@@ -26,8 +26,19 @@ AudioConvert copies all readable metadata and embedded album art when converting
 - The bundled `A` icon is installed as the desktop launcher icon and used as the window icon on platforms that support it.
 - One worker per logical CPU core.
 - Nautilus right-click integration.
+- Windows Explorer right-click integration: **Add to AudioConvert** on supported audio files, folders and folder backgrounds.
 
 On Linux, AudioConvert prefers the X11/XWayland backend when `DISPLAY` is available: the windowing library used by `eframe` cannot deliver file-drop events on Wayland. On a Wayland-only session without X11, the app still runs normally, but use **Add files…** / **Add folder…** instead of dragging.
+
+## Downloads
+
+Ready-to-run builds are published on the [releases page](https://github.com/brocass/audioconvert/releases):
+
+- `audioconvert-linux-x64` — Linux binary; install your distro's encoder tools first.
+- `audioconvert-windows-setup.exe` — per-user Windows installer with Explorer context menus.
+- `audioconvert-windows-x64.zip` — portable Windows bundle with bundled encoders.
+
+`SHA256SUMS.txt` in each release lists the checksums for those assets.
 
 ## Requirements
 
@@ -64,8 +75,8 @@ target/release/audioconvert
 ### Windows build
 
 `integration/build-windows.sh` cross-compiles the app to `x86_64-pc-windows-gnu`
-and bundles the encoder tools beside the executable, so no separate installer
-or PATH setup is needed. It requires the Rust Windows GNU target, a MinGW-w64
+and bundles the encoder tools beside the executable, so no separate encoder or
+PATH setup is needed. It requires the Rust Windows GNU target, a MinGW-w64
 cross compiler, `curl`, `unzip`, `7z` and `zip`.
 
 ```bash
@@ -88,6 +99,14 @@ pinned Microsoft Visual C++ runtime for WMAEncodeRS, so a clean Windows install
 needs no separate encoder setup. `THIRD-PARTY-NOTICES.md` lists every component
 and license; FDK AAC has separate patent considerations, so check local
 requirements before redistributing that build.
+
+`integration/build-windows-installer.sh` turns that payload into
+`target/windows/audioconvert-windows-setup.exe`. The setup extracts with the
+Windows 7-Zip SFX module and runs a per-user PowerShell installer: it copies
+AudioConvert to `%LOCALAPPDATA%\AudioConvert`, adds a Start Menu shortcut, and
+registers **Add to AudioConvert** on supported audio files, folders and folder
+backgrounds in Explorer. It does not require administrator rights and adds an
+entry to **Apps → Installed apps** for removal.
 
 ## Install
 

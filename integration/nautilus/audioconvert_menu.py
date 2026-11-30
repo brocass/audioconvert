@@ -12,16 +12,16 @@ AUDIO_EXTS = (
     ".aif", ".aiff", ".wv",
 )
 FORMATS = [
-    ("MP3", "mp3"),
-    ("WAV", "wav"),
-    ("FLAC", "flac"),
     ("AIFF", "aiff"),
+    ("Apple Lossless (ALAC)", "alac"),
+    ("FLAC", "flac"),
     ("M4A (AAC)", "m4a"),
     ("M4B (audio book)", "m4b"),
-    ("Apple Lossless (ALAC)", "alac"),
-    ("WavPack", "wv"),
+    ("MP3", "mp3"),
     ("Ogg Vorbis", "ogg"),
     ("Opus", "opus"),
+    ("WAV", "wav"),
+    ("WavPack", "wv"),
     ("Windows Media Audio", "wma"),
 ]
 
