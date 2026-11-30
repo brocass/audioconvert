@@ -112,6 +112,7 @@ mkdir -p "$payload/licenses" "$work/extract"
 cp "$app_exe" "$payload/audioconvert.exe"
 cp "$root/README.md" "$payload/README.md"
 cp "$root/icons/audioconvert.png" "$payload/audioconvert.png"
+cp "$root/icons/audioconvert.ico" "$payload/audioconvert.ico"
 
 unzip -qo "$vendor/ffmpeg.zip" \
   'ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe' \

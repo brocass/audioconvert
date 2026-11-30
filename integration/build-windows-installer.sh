@@ -1,65 +1,74 @@
 #!/usr/bin/env bash
-# Build a per-user Windows setup.exe from the portable payload produced by
-# build-windows.sh. The setup installs to %LOCALAPPDATA%\AudioConvert and adds
-# Explorer "Add to AudioConvert" verbs for supported files and folders.
+# Build a real per-user Windows installer from the portable payload produced
+# by build-windows.sh. The installer is compiled with Inno Setup and adds
+# Explorer context menus plus Start Menu/desktop shortcuts with the app icon.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${CARGO_TARGET_DIR:-$root/target}/windows"
 vendor="$out/vendor"
 payload="$out/work/payload"
-work="$out/installer"
-sfx="$vendor/7zS.sfx"
 installer="$out/audioconvert-windows-setup.exe"
+iss="$root/integration/audioconvert.iss"
+icon="$root/icons/audioconvert.ico"
 
-sevenzip_name='7z920_extra.7z'
-sevenzip_url='https://www.7-zip.org/a/7z920_extra.7z'
-sevenzip_sha='d65a1d1a050e4fd7912c18468954f64db824a1e1b621235a153d010beae14757'
+inno_name='innosetup-6.7.4.exe'
+inno_url='https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
+inno_sha='a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
 
 sha256_of() { sha256sum "$1" | awk '{print $1}'; }
 
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || { echo "ERROR: $1 is required" >&2; exit 1; }
+}
+
+for tool in curl wine winepath; do
+  require_command "$tool"
+done
 [[ -d "$payload" ]] || {
   echo "ERROR: $payload is missing; run integration/build-windows.sh first" >&2
   exit 1
 }
-for tool in 7z unzip; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "ERROR: $tool is required" >&2; exit 1; }
-done
+[[ -f "$icon" ]] || { echo "ERROR: $icon is missing" >&2; exit 1; }
+[[ -f "$iss" ]] || { echo "ERROR: $iss is missing" >&2; exit 1; }
 
-if [[ ! -f "$vendor/$sevenzip_name" ]]; then
-  echo "Downloading $sevenzip_name"
+if [[ ! -f "$vendor/$inno_name" ]]; then
+  echo "Downloading $inno_name"
   mkdir -p "$vendor"
-  curl --fail --location --retry 3 --output "$vendor/$sevenzip_name.part" "$sevenzip_url"
-  mv "$vendor/$sevenzip_name.part" "$vendor/$sevenzip_name"
+  curl --fail --location --retry 3 --output "$vendor/$inno_name.part" "$inno_url"
+  mv "$vendor/$inno_name.part" "$vendor/$inno_name"
 fi
-actual="$(sha256_of "$vendor/$sevenzip_name")"
-if [[ "$actual" != "$sevenzip_sha" ]]; then
-  echo "ERROR: $sevenzip_name SHA-256 mismatch: expected $sevenzip_sha, got $actual" >&2
+actual="$(sha256_of "$vendor/$inno_name")"
+if [[ "$actual" != "$inno_sha" ]]; then
+  echo "ERROR: $inno_name SHA-256 mismatch: expected $inno_sha, got $actual" >&2
   exit 1
 fi
 
-if [[ ! -f "$sfx" ]]; then
-  echo "Extracting Windows 7-Zip installer SFX module"
-  7z x -y -bso0 -o"$vendor" "$vendor/$sevenzip_name" 7zS.sfx >/dev/null
+prefix="${INNO_WINEPREFIX:-${WINEPREFIX:-$HOME/.wine}}"
+iscc="${INNO_ISCC:-$prefix/drive_c/InnoSetup/ISCC.exe}"
+if [[ ! -f "$iscc" ]]; then
+  echo "Installing Inno Setup into $prefix"
+  rm -rf "$prefix"
+  mkdir -p "$prefix"
+  WINEPREFIX="$prefix" WINEDEBUG=-all wineboot -i >/dev/null 2>&1 || true
+  WINEPREFIX="$prefix" WINEDEBUG=-all \
+    wine "$vendor/$inno_name" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- \
+    /DIR='C:\InnoSetup' >/dev/null 2>&1
 fi
-[[ -f "$sfx" ]] || { echo "ERROR: 7zS.sfx was not extracted" >&2; exit 1; }
+[[ -f "$iscc" ]] || {
+  echo "ERROR: ISCC.exe was not installed in $prefix. Inno Setup's compiler is" >&2
+  echo "       32-bit, so use a Wine prefix with WoW64 support or set INNO_ISCC." >&2
+  exit 1
+}
 
-rm -rf "$work"
-mkdir -p "$work/stage"
-cp -a "$payload/." "$work/stage/"
-cp "$root/integration/install-windows.ps1" "$work/stage/"
-cp "$root/integration/uninstall-windows.ps1" "$work/stage/"
+iss_win="$(WINEPREFIX="$prefix" WINEDEBUG=-all winepath -w "$iss")"
+out_win="$(WINEPREFIX="$prefix" WINEDEBUG=-all winepath -w "$out")"
 
-{
-  printf '%s\r\n' ';!@Install@!UTF-8!'
-  printf '%s\r\n' 'Title="AudioConvert Setup"'
-  printf '%s\r\n' 'Directory=""'
-  printf '%s\r\n' 'RunProgram="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command & '\''%%T\install-windows.ps1'\''"'
-  printf '%s\r\n' ';!@InstallEnd@!'
-} > "$work/config.txt"
+echo "Compiling $iss"
+rm -f "$installer"
+WINEPREFIX="$prefix" WINEDEBUG=-all \
+  wine "$iscc" /Qp "/o$out_win" "$iss_win"
 
-(cd "$work/stage" && 7z a -t7z -mx=5 -bso0 "$work/payload.7z" .)
-cat "$sfx" "$work/config.txt" "$work/payload.7z" > "$installer"
-
+[[ -f "$installer" ]] || { echo "ERROR: installer was not created" >&2; exit 1; }
 echo "Built $installer"
 echo "SHA-256: $(sha256_of "$installer")"

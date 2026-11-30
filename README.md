@@ -100,13 +100,17 @@ needs no separate encoder setup. `THIRD-PARTY-NOTICES.md` lists every component
 and license; FDK AAC has separate patent considerations, so check local
 requirements before redistributing that build.
 
-`integration/build-windows-installer.sh` turns that payload into
-`target/windows/audioconvert-windows-setup.exe`. The setup extracts with the
-Windows 7-Zip SFX module and runs a per-user PowerShell installer: it copies
-AudioConvert to `%LOCALAPPDATA%\AudioConvert`, adds a Start Menu shortcut, and
-registers **Add to AudioConvert** on supported audio files, folders and folder
-backgrounds in Explorer. It does not require administrator rights and adds an
-entry to **Apps → Installed apps** for removal.
+`integration/build-windows-installer.sh` compiles that payload into
+`target/windows/audioconvert-windows-setup.exe` with Inno Setup, producing a
+standard Windows installer rather than a self-extracting archive. It requires
+`wine` and `winepath` on the build machine, plus a Wine prefix with WoW64
+support; set `INNO_WINEPREFIX` if the default prefix does not contain Inno
+Setup. The installer copies AudioConvert to
+`%LOCALAPPDATA%\AudioConvert`, adds a properly iconed Start Menu shortcut, offers
+an optional desktop shortcut, and registers **Add to AudioConvert** with the
+same icon on supported audio files, folders and folder backgrounds in Explorer.
+It does not require administrator rights and provides normal Add/Remove Programs
+integration with an uninstaller.
 
 ## Install
 
